@@ -395,7 +395,7 @@ public class QQBotProperties {
         private static final Settings SDK_DEFAULTS = sdkDefaults();
 
         private static Effective of(Settings shared, Settings bot) {
-            Settings parent = or(shared, SDK_DEFAULTS);
+            Settings parent = inherit(or(shared, new Settings()), SDK_DEFAULTS);
             Settings self = or(bot, new Settings());
             Map<String, String> tags = new LinkedHashMap<>(parent.getTags());
             tags.putAll(self.getTags());
@@ -425,6 +425,40 @@ public class QQBotProperties {
                     pick(self.getAutoStart(), parent.getAutoStart()),
                     pick(self.getPassive(), parent.getPassive()),
                     tags);
+        }
+
+        /** 用上一级补齐本级未填写的字段，得到一份"本级 + 上一级默认"的配置。 */
+        private static Settings inherit(Settings level, Settings fallback) {
+            Settings merged = new Settings();
+            merged.setAppId(pick(level.getAppId(), fallback.getAppId()));
+            merged.setAppSecret(pick(level.getAppSecret(), fallback.getAppSecret()));
+            merged.setBaseUrl(pick(level.getBaseUrl(), fallback.getBaseUrl()));
+            merged.setIntents(pick(level.getIntents(), fallback.getIntents()));
+            merged.setShardId(pick(level.getShardId(), fallback.getShardId()));
+            merged.setNumShards(pick(level.getNumShards(), fallback.getNumShards()));
+            merged.setMaxRetries(pick(level.getMaxRetries(), fallback.getMaxRetries()));
+            merged.setRetryBaseDelayMs(pick(level.getRetryBaseDelayMs(), fallback.getRetryBaseDelayMs()));
+            merged.setRetryMaxDelayMs(pick(level.getRetryMaxDelayMs(), fallback.getRetryMaxDelayMs()));
+            merged.setRequestsPerSecond(pick(level.getRequestsPerSecond(), fallback.getRequestsPerSecond()));
+            merged.setConnectTimeoutMs(pick(level.getConnectTimeoutMs(), fallback.getConnectTimeoutMs()));
+            merged.setReadTimeoutMs(pick(level.getReadTimeoutMs(), fallback.getReadTimeoutMs()));
+            merged.setWriteTimeoutMs(pick(level.getWriteTimeoutMs(), fallback.getWriteTimeoutMs()));
+            merged.setReconnectBaseDelayMs(pick(level.getReconnectBaseDelayMs(), fallback.getReconnectBaseDelayMs()));
+            merged.setReconnectMaxDelayMs(pick(level.getReconnectMaxDelayMs(), fallback.getReconnectMaxDelayMs()));
+            merged.setReconnectSameErrorLimit(
+                    pick(level.getReconnectSameErrorLimit(), fallback.getReconnectSameErrorLimit()));
+            merged.setEventThreads(pick(level.getEventThreads(), fallback.getEventThreads()));
+            merged.setEventQueueCapacity(pick(level.getEventQueueCapacity(), fallback.getEventQueueCapacity()));
+            merged.setDecisionTimeoutMs(pick(level.getDecisionTimeoutMs(), fallback.getDecisionTimeoutMs()));
+            merged.setDedupeEnabled(pick(level.getDedupeEnabled(), fallback.getDedupeEnabled()));
+            merged.setDedupeMaxEntries(pick(level.getDedupeMaxEntries(), fallback.getDedupeMaxEntries()));
+            merged.setDedupeTtlMs(pick(level.getDedupeTtlMs(), fallback.getDedupeTtlMs()));
+            merged.setAutoStart(pick(level.getAutoStart(), fallback.getAutoStart()));
+            merged.setPassive(pick(level.getPassive(), fallback.getPassive()));
+            Map<String, String> tags = new LinkedHashMap<>(fallback.getTags());
+            tags.putAll(level.getTags());
+            merged.setTags(tags);
+            return merged;
         }
 
         private static Settings or(Settings value, Settings fallback) {

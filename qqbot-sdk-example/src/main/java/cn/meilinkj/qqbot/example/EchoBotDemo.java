@@ -1,30 +1,41 @@
 package cn.meilinkj.qqbot.example;
 
-import cn.meilinkj.qqbot.api.QQBotClient;
 import cn.meilinkj.qqbot.core.QQBotConfig;
-import cn.meilinkj.qqbot.core.event.friend.FriendAddEvent;
-import cn.meilinkj.qqbot.core.event.group.GroupAddRobotEvent;
-import cn.meilinkj.qqbot.core.event.lifecycle.ReadyEvent;
-import cn.meilinkj.qqbot.core.event.message.C2CMessageCreateEvent;
-import cn.meilinkj.qqbot.core.event.message.GroupAtMessageCreateEvent;
+import cn.meilinkj.qqbot.core.gateway.GatewayLifecycleListener;
 import cn.meilinkj.qqbot.core.gateway.Intents;
+import cn.meilinkj.qqbot.example.plugin.BlacklistPlugin;
+import cn.meilinkj.qqbot.example.plugin.EchoPlugin;
+import cn.meilinkj.qqbot.plugin.QQBotPlugin;
+import cn.meilinkj.qqbot.runtime.InMemoryQQBotConfigSource;
+import cn.meilinkj.qqbot.runtime.QQBot;
+import cn.meilinkj.qqbot.runtime.QQBotDefinition;
+import cn.meilinkj.qqbot.runtime.QQBotManager;
+import cn.meilinkj.qqbot.runtime.QQBotManagerListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * 最小可运行 Demo：群@消息与单聊消息回声机器人。
+ * 2.0 多实例示例：一台主力 + 一台备机，功能以插件形式装上，插件在连接建立之前就绑定完成。
  *
- * <p>运行前设置环境变量（凭证来自 QQ 开放平台 https://q.qq.com ，切勿硬编码）：</p>
+ * <p>运行前用环境变量注入凭证（QQ 开放平台 <a href="https://q.qq.com">q.qq.com</a>，切勿写进代码提交）：</p>
  * <pre>
- * export QQBOT_APP_ID=你的AppID
- * export QQBOT_APP_SECRET=你的AppSecret
- * mvn -pl qqbot-sdk-example -am compile exec:java
+ * export QQBOT_MAIN_APP_ID=主力AppID
+ * export QQBOT_MAIN_APP_SECRET=主力AppSecret
+ * export QQBOT_BACKUP_APP_ID=备机AppID      # 可选，不配则只跑主力
+ * export QQBOT_BACKUP_APP_SECRET=备机AppSecret
+ * mvn -o -pl qqbot-sdk,qqbot-sdk-example -am compile exec:java
  * </pre>
  *
- * <p>订阅 GROUP_AND_C2C_EVENT(1&lt;&lt;25)，被动回复走 msg_id + 自动递增 msg_seq。
- * 协议见 <a href="https://bot.q.qq.com/wiki/develop/api-v2/">官方开发文档</a>。</p>
+ * <p>看点：</p>
+ * <ul>
+ *   <li>{@link QQBotManager} 按配置源建实例，改配置即增删改实例，无需重启进程</li>
+ *   <li>备机 {@code passive=true}：网关照连、生命周期照报，业务事件直接丢弃，主备互换只改一个开关</li>
+ *   <li>插件按 {@code order} 排队：黑名单（10）先判定，命中后回声（100）收不到这条消息</li>
+ *   <li>事件自带来源实例，回复用 {@code event.bot().client()}，多台机器人不会串凭证</li>
+ * </ul>
  */
 public final class EchoBotDemo {
 
@@ -34,46 +45,92 @@ public final class EchoBotDemo {
     }
 
     public static void main(String[] args) throws InterruptedException {
-        String appId = System.getenv("QQBOT_APP_ID");
-        String appSecret = System.getenv("QQBOT_APP_SECRET");
-        if (appId == null || appId.isBlank() || appSecret == null || appSecret.isBlank()) {
-            log.error("请先设置环境变量 QQBOT_APP_ID 与 QQBOT_APP_SECRET（QQ 开放平台 https://q.qq.com 获取）");
+        String mainId = System.getenv("QQBOT_MAIN_APP_ID");
+        String mainSecret = System.getenv("QQBOT_MAIN_APP_SECRET");
+        if (isBlank(mainId) || isBlank(mainSecret)) {
+            log.error("请先设置环境变量 QQBOT_MAIN_APP_ID 与 QQBOT_MAIN_APP_SECRET");
             System.exit(1);
         }
 
+        InMemoryQQBotConfigSource source = new InMemoryQQBotConfigSource();
+        source.put(definition("main", mainId, mainSecret, false));
+        String backupId = System.getenv("QQBOT_BACKUP_APP_ID");
+        String backupSecret = System.getenv("QQBOT_BACKUP_APP_SECRET");
+        if (!isBlank(backupId) && !isBlank(backupSecret)) {
+            source.put(definition("backup", backupId, backupSecret, true));
+        }
+
+        CountDownLatch exit = new CountDownLatch(1);
+        try (QQBotManager manager = new QQBotManager()) {
+            // 实例加入时先装插件，再连网关：连接建立那一刻订阅与拦截规则已全部就位
+            manager.addListener(new QQBotManagerListener() {
+                @Override
+                public void onBotAdded(QQBot bot) {
+                    installPlugins(bot);
+                    bot.client().onGatewayLifecycle(new GatewayLifecycleListener() {
+                        @Override
+                        public void onConnected(String sessionId, boolean resumed) {
+                            log.info("[{}] 网关就绪 session={} resumed={}", bot.name(), sessionId, resumed);
+                        }
+
+                        @Override
+                        public void onReconnecting(int attempt, long delayMs, String mode) {
+                            log.warn("[{}] 第 {} 次重连，{}ms 后发起，方式={}", bot.name(), attempt, delayMs, mode);
+                        }
+
+                        @Override
+                        public void onFatal(int code, String message) {
+                            log.error("[{}] 网关不可恢复错误 code={}：{}（修复后可 bot.start() 重启）",
+                                    bot.name(), code, message);
+                        }
+
+                        @Override
+                        public void onShutdown() {
+                            log.info("[{}] 网关已停止", bot.name());
+                        }
+                    });
+                }
+            });
+            manager.attach(source);
+            manager.startAll();
+
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                log.info("收到退出信号，正在关闭 {} 台机器人…", manager.names());
+                manager.close();
+                exit.countDown();
+            }, "qqbot-shutdown"));
+
+            log.info("已启动机器人：{}", manager.names());
+            log.info("\n{}", manager.describe());
+            exit.await();
+        }
+    }
+
+    private static void installPlugins(QQBot bot) {
+        List<QQBotPlugin> plugins = List.of(new BlacklistPlugin(), new EchoPlugin());
+        plugins.forEach(plugin -> {
+            try {
+                bot.plugins().register(plugin);
+            } catch (IllegalStateException e) {
+                log.warn("[{}] 插件 {} 未安装：{}", bot.name(), plugin.id(), e.getMessage());
+            }
+        });
+        // 运行期随时停装，不需要重启：bot.plugins().disable("echo") / enable("echo") / unregister("echo")
+    }
+
+    private static QQBotDefinition definition(String name, String appId, String appSecret, boolean passive) {
         QQBotConfig config = QQBotConfig.builder(appId, appSecret)
                 .intents(Intents.of(Intents.GROUP_AND_C2C_EVENT))
                 .build();
+        return QQBotDefinition.builder(name, config)
+                // 由 demo 自己调用 startAll()，方便先看清插件装配结果再连网关
+                .autoStart(false)
+                .passive(passive)
+                .tag("role", passive ? "backup" : "primary")
+                .build();
+    }
 
-        CountDownLatch shutdownLatch = new CountDownLatch(1);
-        QQBotClient client = new QQBotClient(config);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            client.shutdown();
-            shutdownLatch.countDown();
-        }, "qqbot-shutdown"));
-
-        client.on(ReadyEvent.class, e ->
-                log.info("机器人已上线: {} (session={})", e.getUser().getUsername(), e.getSessionId()));
-
-        client.on(GroupAtMessageCreateEvent.class, e -> {
-            log.info("群@消息 group={} msgId={} content={}", e.getGroupOpenid(), e.getId(), e.getContent());
-            client.group().replyText(e.getGroupOpenid(), e.getId(), "回声: " + e.getContent());
-        });
-
-        client.on(C2CMessageCreateEvent.class, e -> {
-            String userOpenid = e.getAuthor().getUserOpenid();
-            log.info("单聊消息 user={} msgId={} content={}", userOpenid, e.getId(), e.getContent());
-            client.c2c().replyText(userOpenid, e.getId(), "回声: " + e.getContent());
-        });
-
-        client.on(GroupAddRobotEvent.class, e ->
-                log.info("机器人被添加进群: group={}", e.getGroupOpenid()));
-
-        client.on(FriendAddEvent.class, e ->
-                log.info("新增好友: openid={}", e.getOpenid()));
-
-        client.start();
-        log.info("回声机器人已启动，等待消息中…（Ctrl+C 退出）");
-        shutdownLatch.await();
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 }
