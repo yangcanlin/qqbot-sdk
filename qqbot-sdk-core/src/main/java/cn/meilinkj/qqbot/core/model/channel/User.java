@@ -22,6 +22,14 @@ public class User {
     @JsonProperty("bot")
     private Boolean bot;
 
+    /** 用户公开展示标志位（官方成员接口示例响应中出现，字段表未展开描述） */
+    @JsonProperty("public_flags")
+    private Long publicFlags;
+
+    /** 是否系统账号（官方成员接口示例响应中出现，字段表未展开描述） */
+    @JsonProperty("system")
+    private Boolean system;
+
     @JsonProperty("union_openid")
     private String unionOpenid;
 
@@ -61,6 +69,24 @@ public class User {
 
     public User setBot(Boolean bot) {
         this.bot = bot;
+        return this;
+    }
+
+    public Long getPublicFlags() {
+        return publicFlags;
+    }
+
+    public User setPublicFlags(Long publicFlags) {
+        this.publicFlags = publicFlags;
+        return this;
+    }
+
+    public Boolean getSystem() {
+        return system;
+    }
+
+    public User setSystem(Boolean system) {
+        this.system = system;
         return this;
     }
 

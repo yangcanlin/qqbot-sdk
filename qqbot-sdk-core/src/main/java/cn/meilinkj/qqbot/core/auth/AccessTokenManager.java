@@ -2,6 +2,7 @@ package cn.meilinkj.qqbot.core.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.QQBotConfig;
+import cn.meilinkj.qqbot.core.exception.QQBotAuthException;
 import cn.meilinkj.qqbot.core.exception.QQBotException;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
 import okhttp3.MediaType;
@@ -13,6 +14,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.Set;
 import java.util.function.LongSupplier;
 
 /**
@@ -32,6 +34,16 @@ public class AccessTokenManager {
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     /** 官方：上一个 token 接近过期 60 秒内获取会得到新 token。 */
     private static final long REFRESH_WINDOW_MS = 60_000;
+    /**
+     * 永久错误码（修改凭证/应用状态前重试不可能成功），取自官方
+     * <a href="https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html">公共错误码</a>：
+     * 10001 账号异常、10004 机器人不存在（getAppAccessToken 实测 message）、
+     * 11241/11243 缺少 token/token 校验不通过、11251/11261/11275 appid 错误或缺失、
+     * 11253 未获接口权限、11254 接口被封禁、11262 不支持 Bot Token 调用、11265 机器人已被封禁。
+     * 系统错误类 11242/11252/11263/11281 及未知错误码按暂时性处理，交给重连熔断兜底。
+     */
+    private static final Set<Integer> FATAL_ERROR_CODES = Set.of(
+            10001, 10004, 11241, 11243, 11251, 11253, 11254, 11261, 11262, 11265, 11275);
 
     private final QQBotConfig config;
     private final OkHttpClient httpClient;
@@ -74,13 +86,13 @@ public class AccessTokenManager {
         try (Response response = httpClient.newCall(request).execute()) {
             String respBody = response.body() == null ? "" : response.body().string();
             if (!response.isSuccessful()) {
-                throw new QQBotException("获取 access_token 失败 http=" + response.code() + " body=" + respBody);
+                throw authFailure("获取 access_token 失败 http=" + response.code() + " body=" + respBody, respBody);
             }
             JsonNode node = JsonUtil.tree(respBody);
             JsonNode tokenNode = node.get("access_token");
             JsonNode expiresNode = node.get("expires_in");
             if (tokenNode == null || tokenNode.asText().isEmpty()) {
-                throw new QQBotException("获取 access_token 失败，响应缺少 access_token: " + respBody);
+                throw authFailure("获取 access_token 失败，响应缺少 access_token: " + respBody, respBody);
             }
             // 官方示例中 expires_in 可能为字符串（"7200"）或数字
             long expiresIn = expiresNode == null ? 7200 : Long.parseLong(expiresNode.asText());
@@ -98,6 +110,21 @@ public class AccessTokenManager {
         synchronized (this) {
             this.expiresAtMs = 0;
         }
+    }
+
+    /** 构造换 token 失败异常：解析响应体业务码，命中官方永久错误码则标记 fatal，其余按暂时性处理。 */
+    private static QQBotAuthException authFailure(String message, String respBody) {
+        int code = 0;
+        try {
+            JsonNode node = JsonUtil.tree(respBody);
+            JsonNode codeNode = node.has("code") ? node.get("code") : node.get("err_code");
+            if (codeNode != null && codeNode.isNumber()) {
+                code = codeNode.asInt();
+            }
+        } catch (QQBotException ignored) {
+            // 非 JSON 错误体，无业务码
+        }
+        return new QQBotAuthException(message, code, FATAL_ERROR_CODES.contains(code));
     }
 
     /** Authorization 头值："QQBot {ACCESS_TOKEN}"。 */

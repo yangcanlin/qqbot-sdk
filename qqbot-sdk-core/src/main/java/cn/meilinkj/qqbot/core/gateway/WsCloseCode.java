@@ -45,4 +45,15 @@ public final class WsCloseCode {
     public static boolean isFatal(int code) {
         return code == BOT_OFFLINE || code == BOT_BANNED;
     }
+
+    /**
+     * 配置/权限类关闭码：官方标注 RESUME 与 IDENTIFY 均不可重试，重连不会自愈，
+     * 需修改 opcode 使用、shard、version、intents 配置或去平台补权限。
+     */
+    public static boolean isConfigFatal(int code) {
+        return code == INVALID_OPCODE || code == INVALID_PAYLOAD
+                || code == INVALID_SHARD || code == SHARDING_REQUIRED
+                || code == INVALID_VERSION || code == INVALID_INTENT
+                || code == DISALLOWED_INTENT;
+    }
 }

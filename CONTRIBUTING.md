@@ -1,6 +1,6 @@
 # 贡献指南
 
-> 最后修改时间：2026-11-19 11:26:59
+> 最后修改时间：2026-11-20 04:07:46
 
 感谢关注 QQ 开放平台机器人 Java SDK！
 
@@ -27,10 +27,8 @@ mvn clean install   # 编译 + 单元测试（Java 17+）
 - 公开 API 有增减 / 签名变化时，同步更新 AI Skill 分发源的签名速查：`skill/references/api-reference.md`（发版时重新从源码提取），并运行 `scripts/build-skill-package.sh` 重新生成 `dist/qqbot-sdk-skill.zip`。
 - 代码风格：显式 `@JsonProperty` snake_case 映射、流式 setter、SLF4J 日志（禁止 `System.out`）。
 - 每个接口 / 枚举 / 关键方法的 Javadoc 附官方文档锚点链接，并且**分清两条线**：接口方法首行写「官方：HTTP方法 路径（官方中文名）」，事件类首行写「官方事件名 + 事件页」；`Intents.XXX` 是订阅开关不是事件名，不要混用。
-- 文档只写**当前版本的正确用法**，不写"从旧版本怎么升级 / 旧地址迁移 / 兼容别名"这类历史包袱说明；版本沿革写进 `CHANGELOG.md`，并同步到 Wiki 的 `10-更新日志/<N-版本号>.md`（每个版本一页，新增版本时新建一页并按 `N-` 前缀排在最前面）。
-- 改 Wiki（`qqbot-sdk-wiki` 仓库）后运行 `python3 scripts/update-wiki-meta.py <wiki目录>`，
-  自动刷新每页页首「最后修改时间」（取文件修改时间，格式 `yyyy-MM-dd HH:mm:ss`）与页尾「上一章 / 下一章」导航；
-  新增页面按 `N-` 前缀插入阅读顺序，重跑脚本即可接续链条。本仓库根目录的 `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` 里的「最后修改时间」是手写的，改动后要同步改成当前时间（同样精确到秒）。
+- 文档只写**当前版本的正确用法**，不写"从旧版本怎么升级 / 旧地址迁移 / 兼容别名"这类历史包袱说明；版本沿革写进 `CHANGELOG.md`，并同步到 Wiki 的 `04-更新日志/NN-<版本号>.md`（每个版本一页，新增版本时新建一页按版本号从小到大排在后面）。
+- Wiki（`qqbot-sdk-wiki` 仓库）页面为**无时间戳、无相关页面、无上下章导航**的简洁版式：正文只保留 H1 标题 + 简短导语 + 功能小节（官方定义 → SDK 实现 → 示例 → 注意）。目录逐章节镜像官方 api-v2 章节树，每一级都是 Gitee 子目录（文件名带 `NN-` 两位序号前缀，末级目录里才是文章页）；**每篇事件文章必须同时给编程式 `client.on` 与注解式 `@QQBotEvent` 两种示例**，未封装的官方功能保留页面并标注"SDK 未封装 + `HttpApiClient.executeRaw` 原始调用通道"。本仓库根目录的 `README.md` / `CHANGELOG.md` / `CONTRIBUTING.md` 里的「最后修改时间」是手写的，改动后要同步改成当前时间（精确到秒）。
 
 ## 提交与 PR
 

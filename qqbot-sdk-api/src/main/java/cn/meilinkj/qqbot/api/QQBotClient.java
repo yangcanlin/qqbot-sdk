@@ -8,6 +8,7 @@ import cn.meilinkj.qqbot.core.event.BotEvent;
 import cn.meilinkj.qqbot.core.event.EventDispatcher;
 import cn.meilinkj.qqbot.core.event.EventListener;
 import cn.meilinkj.qqbot.core.gateway.GatewayClient;
+import cn.meilinkj.qqbot.core.gateway.GatewayLifecycleListener;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
 import okhttp3.OkHttpClient;
 
@@ -49,6 +50,17 @@ public class QQBotClient implements AutoCloseable {
     private final MenuApi menuApi;
     private final PanelApi panelApi;
     private final GatewayInfoApi gatewayInfoApi;
+    private final GuildMemberApi guildMemberApi;
+    private final GuildRoleApi guildRoleApi;
+    private final ChannelPermissionApi channelPermissionApi;
+    private final GuildSpeakApi guildSpeakApi;
+    private final AnnouncementApi announcementApi;
+    private final PinApi pinApi;
+    private final ReactionApi reactionApi;
+    private final ScheduleApi scheduleApi;
+    private final ChannelAudioApi channelAudioApi;
+    private final ThreadApi threadApi;
+    private final ApiPermissionApi apiPermissionApi;
 
     public QQBotClient(QQBotConfig config) {
         this.config = Objects.requireNonNull(config, "config 不能为空");
@@ -72,6 +84,17 @@ public class QQBotClient implements AutoCloseable {
         this.menuApi = new MenuApi(http);
         this.panelApi = new PanelApi(http);
         this.gatewayInfoApi = new GatewayInfoApi(http);
+        this.guildMemberApi = new GuildMemberApi(http);
+        this.guildRoleApi = new GuildRoleApi(http);
+        this.channelPermissionApi = new ChannelPermissionApi(http);
+        this.guildSpeakApi = new GuildSpeakApi(http);
+        this.announcementApi = new AnnouncementApi(http);
+        this.pinApi = new PinApi(http);
+        this.reactionApi = new ReactionApi(http);
+        this.scheduleApi = new ScheduleApi(http);
+        this.channelAudioApi = new ChannelAudioApi(http);
+        this.threadApi = new ThreadApi(http);
+        this.apiPermissionApi = new ApiPermissionApi(http);
     }
 
     /** 启动 WebSocket 网关（自动鉴权、心跳、断线重连、会话恢复）。 */
@@ -94,6 +117,12 @@ public class QQBotClient implements AutoCloseable {
     /** 注册原始事件监听器（按官方事件名，d 为原始 JsonNode，适用于未建模事件）。 */
     public QQBotClient onRaw(String eventType, Consumer<JsonNode> consumer) {
         dispatcher.addRawListener(eventType, consumer);
+        return this;
+    }
+
+    /** 注册网关生命周期回调（1.2.0+）：连接成功、重连计划、不可恢复错误停连、关闭。 */
+    public QQBotClient onGatewayLifecycle(GatewayLifecycleListener listener) {
+        gateway.addLifecycleListener(listener);
         return this;
     }
 
@@ -145,6 +174,61 @@ public class QQBotClient implements AutoCloseable {
     /** 官方：GET /gateway（获取通用 WSS 接入点）。SDK 内部建连已自动调用，业务侧一般无需使用。 */
     public GatewayInfoApi gatewayInfo() {
         return gatewayInfoApi;
+    }
+
+    /** 官方：频道管理/频道成员 5 个接口（在线成员数/成员列表 after 游标/身份组成员 start_index 翻页/成员详情/删除成员），多数需私域机器人开通。 */
+    public GuildMemberApi guildMember() {
+        return guildMemberApi;
+    }
+
+    /** 官方：频道管理/身份组管理 6 个接口（身份组列表/创建/修改/删除/成员加组/成员退组），role_id=5 加退组需带子频道。 */
+    public GuildRoleApi guildRole() {
+        return guildRoleApi;
+    }
+
+    /** 官方：频道管理/子频道权限 4 个接口（用户权限与身份组权限的查询/修改，add/remove 双位掩码，修改成功返回 204）。 */
+    public ChannelPermissionApi channelPermission() {
+        return channelPermissionApi;
+    }
+
+    /** 官方：频道管理/发言管理 4 个接口（消息频率设置查询、全员/指定成员/批量成员禁言，mute_seconds 为秒字符串）。 */
+    public GuildSpeakApi guildSpeak() {
+        return guildSpeakApi;
+    }
+
+    /** 官方：频道管理/公告 2 个接口（创建频道公告、删除公告，message_id 支持 all 哨兵清空）。 */
+    public AnnouncementApi announcement() {
+        return announcementApi;
+    }
+
+    /** 官方：频道管理/精华消息 3 个接口（添加/删除/获取精华，单频道上限 20 条）。 */
+    public PinApi pin() {
+        return pinApi;
+    }
+
+    /** 官方：消息收发/表情表态 3 个接口（发表/删除表态成功 204，获取表态用户列表用 cookie 翻页），仅频道场景。 */
+    public ReactionApi reaction() {
+        return reactionApi;
+    }
+
+    /** 官方：频道管理/日程 5 个接口（日程列表/详情/创建/修改/删除，since 为毫秒时间戳）。 */
+    public ScheduleApi schedule() {
+        return scheduleApi;
+    }
+
+    /** 官方：频道管理/音频 3 个接口（音频控制 status 0~3、机器人上麦/下麦）。 */
+    public ChannelAudioApi channelAudio() {
+        return channelAudioApi;
+    }
+
+    /** 官方：频道管理/论坛帖子 4 个接口（帖子列表 is_finish 翻页/详情/发表返回异步 task_id/删除 204）。 */
+    public ThreadApi thread() {
+        return threadApi;
+    }
+
+    /** 官方：频道管理/接口授权管理 2 个接口（获取频道可用权限列表、发送授权链接，默认每频道每天 3 条，最终需频道管理员确认）。 */
+    public ApiPermissionApi apiPermission() {
+        return apiPermissionApi;
     }
 
     public GatewayClient gateway() {

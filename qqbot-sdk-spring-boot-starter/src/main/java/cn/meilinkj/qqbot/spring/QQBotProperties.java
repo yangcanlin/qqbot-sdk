@@ -43,6 +43,9 @@ public class QQBotProperties {
     /** 事件分发线程数 */
     private int eventThreads = 4;
 
+    /** 网关重连熔断：同一错误码连续失败达到该次数即停连（0 关闭），不设置则用 SDK 默认 5 */
+    private Integer reconnectSameErrorLimit;
+
     /** 应用就绪后是否自动连接网关，默认 true */
     private boolean autoStart = true;
 
@@ -116,6 +119,14 @@ public class QQBotProperties {
 
     public void setEventThreads(int eventThreads) {
         this.eventThreads = eventThreads;
+    }
+
+    public Integer getReconnectSameErrorLimit() {
+        return reconnectSameErrorLimit;
+    }
+
+    public void setReconnectSameErrorLimit(Integer reconnectSameErrorLimit) {
+        this.reconnectSameErrorLimit = reconnectSameErrorLimit;
     }
 
     public boolean isAutoStart() {

@@ -1,11 +1,11 @@
-# qqbot-sdk 任务模板 R1~R16
+# qqbot-sdk 任务模板 R1~R18
 
 所有模板假设已有基础骨架（QQBotConfig + QQBotClient + start()，见 SKILL.md）。凭证一律 `System.getenv("QQBOT_APP_ID"/"QQBOT_APP_SECRET")`。监听回调运行在 SDK 事件线程池，耗时业务请自行异步（见 R8）。
 
 模板里会把两类代码写在一起，因为一个功能必然要「收事件 + 调接口」，但边界必须分清：
 
 - `client.on(事件类, ...)` / `client.onRaw("事件名", ...)` = **事件**，平台通过 WebSocket 推给你，官方文档按「事件名 + intents」描述，没有 QPS/QPM 概念；
-- `client.group()` / `c2c()` / `channel()` / `bot()` / `groupManage()` / `channelManage()` / `menu()` / `panel()` / `interaction()` / `gatewayInfo()` 上的方法 = **接口**，你主动发的 HTTP 请求，官方文档按「HTTP 方法 + 路径」描述，有频控与权限前提。
+- `client.group()` / `c2c()` / `channel()` / `bot()` / `groupManage()` / `channelManage()` / `menu()` / `panel()` / `interaction()` / `gatewayInfo()` 以及频道管理系的 `guildMember()` / `guildRole()` / `channelPermission()` / `guildSpeak()` / `announcement()` / `pin()` / `reaction()` / `schedule()` / `channelAudio()` / `thread()` / `apiPermission()` 上的方法 = **接口**，你主动发的 HTTP 请求，官方文档按「HTTP 方法 + 路径」描述，有频控与权限前提。
 
 下面的注释用【事件】/【接口】标出每一行的归属；写新代码时请沿用这个标注习惯，避免把 Intent 名当事件名、或把事件当成可调用的方法。
 
@@ -166,6 +166,51 @@ public class MyListener implements EventListener<GroupAtMessageCreateEvent> {
 
 QQBotClient 是单例 Bean（容器关闭自动 shutdown）；`EventListener<?>` Bean 会被自动注册；`auto-start: false` 时可自己调 `client.start()`。
 
+### R9b 注解式事件订阅（1.2.0+，starter 专属）
+
+包：`cn.meilinkj.qqbot.spring.annotation`。与接口式并存、自动共存，规则对齐 Spring `@EventListener`：
+方法必须且只能有一个事件参数；不写 `value` 按参数类型推断，写了 `value` 可一个方法订阅多种类型（每个类型须可赋给参数类型）；参数为 `BotEvent` 收全部事件（未建模事件走 `GenericEvent`）。签名非法启动即失败（fail-fast）。
+
+```java
+import cn.meilinkj.qqbot.api.QQBotClient;
+import cn.meilinkj.qqbot.core.event.BotEvent;
+import cn.meilinkj.qqbot.core.event.guild.GuildCreateEvent;
+import cn.meilinkj.qqbot.core.event.guild.GuildEvent;
+import cn.meilinkj.qqbot.core.event.guild.GuildUpdateEvent;
+import cn.meilinkj.qqbot.core.event.message.GroupAtMessageCreateEvent;
+import cn.meilinkj.qqbot.spring.annotation.GatewayLifecycleEvent;
+import cn.meilinkj.qqbot.spring.annotation.QQBotEvent;
+import cn.meilinkj.qqbot.spring.annotation.QQBotLifecycle;
+import org.springframework.stereotype.Component;
+
+@Component
+public class BotListeners {
+    private final QQBotClient client;
+    public BotListeners(QQBotClient client) { this.client = client; }
+
+    @QQBotEvent                                    // 按参数类型推断
+    public void onAt(GroupAtMessageCreateEvent e) {
+        client.group().replyText(e.getGroupOpenid(), e.getId(), "收到");
+    }
+
+    @QQBotEvent({GuildCreateEvent.class, GuildUpdateEvent.class})   // 一个方法订阅多类型
+    public void onGuildChange(GuildEvent e) { /* ... */ }
+
+    @QQBotEvent                                    // 参数 BotEvent = 收全部事件（审计/日志）
+    public void audit(BotEvent e) { /* e.getEventType() / e.getRaw() */ }
+
+    @QQBotLifecycle                                // 网关生命周期，参数即事件
+    public void onFatal(GatewayLifecycleEvent.Fatal f) {
+        // f.code() / f.message()：凭证永久错误已停连，修复后需显式 client.start()
+    }
+}
+```
+
+`GatewayLifecycleEvent` 是密封接口，四个记录与 `GatewayLifecycleListener` 回调一一对应：
+`Connected(String sessionId, boolean resumed)` / `Reconnecting(int attempt, long delayMs, String mode)` /
+`Fatal(int code, String message)` / `Shutdown()`。
+执行线程与接口式一致（事件分发线程池 `eventThreads`，默认 4），单个方法异常仅记日志；Bean 间用类级 `@Order` 控制注册顺序。
+
 ## R10 错误处理与审核分流
 
 ```java
@@ -184,7 +229,27 @@ try {
 }
 ```
 
-网关被踢的官方关闭码（SDK 常量见 `WsCloseCode`）：4001 无效 opcode、4002 无效 payload、4006 无效 session id、4007 seq 错误、4008 发送过快、4009 连接过期、4010 无效 shard、4011 需要分片、4012 无效 version、4013 无效 intent、4014 intent 无权限、4900~4913 内部错误、4914 机器人已下架、4915 机器人已封禁。SDK 行为：4008/4009 尝试 RESUME，4914/4915 属致命错误停止重连，4013/4014 需改 `intents` 后再连。HTTP 401 由 SDK 自动刷 token，无需处理。官方错误码表中没有 4004，任何"4004=鉴权失败"的说法都不可信（HTTP 认证失败是状态码 401，网关鉴权问题表现为 4013/4014 或连不上后报 READY 缺失）。
+网关被踢的官方关闭码（SDK 常量见 `WsCloseCode`）：4001 无效 opcode、4002 无效 payload、4006 无效 session id、4007 seq 错误、4008 发送过快、4009 连接过期、4010 无效 shard、4011 需要分片、4012 无效 version、4013 无效 intent、4014 intent 无权限、4900~4913 内部错误、4914 机器人已下架、4915 机器人已封禁。SDK 行为（1.2.0+）：4008/4009 尝试 RESUME；4914/4915 与官方「RESUME/IDENTIFY 均不可重试」的 4001/4002/4010~4014 直接停止重连（4013/4014 需改 `intents` 后重新 `start()`）；同一业务错误码/关闭码连续失败 `reconnectSameErrorLimit`（默认 5）次熔断停连。HTTP 401 由 SDK 自动刷 token，无需处理。官方错误码表中没有 4004，任何"4004=鉴权失败"的说法都不可信（HTTP 认证失败是状态码 401，网关鉴权问题表现为 4013/4014 或连不上后报 READY 缺失）。
+
+换 token 阶段的凭证错误分类与生命周期回调（1.2.0+）——凭证永久错误（如 `{"code":10004,"message":"机器人不存在"}`、11243、11251、11265）不再无限退避重连，SDK 停连并回调 `onFatal`，修复 appId/appSecret 或机器人状态后需显式 `client.start()` 重启：
+
+```java
+client.onGatewayLifecycle(new GatewayLifecycleListener() {
+    @Override public void onFatal(int code, String message) {
+        log.error("网关不可恢复，已停止重连 code={} {}", code, message);
+        // 业务侧：把该 bot 标记为「凭证异常」，通知运维改配置后 client.start()
+    }
+    @Override public void onReconnecting(int attempt, long delayMs, String mode) {
+        log.info("第 {} 次重连将在 {}ms 后（{}）", attempt, delayMs, mode);
+    }
+    @Override public void onConnected(String sessionId, boolean resumed) {
+        log.info("网关就绪 session={} resumed={}", sessionId, resumed);
+    }
+});
+```
+
+换 token 失败会在网关启动或接口调用时抛出 `QQBotAuthException`
+（`getPlatformCode()` / `isFatal()`），永久码集合：10001/10004/11241/11243/11251/11253/11254/11261/11262/11265/11275。
 
 ## R11 原始事件兜底 / 新接口原样调用
 
@@ -342,4 +407,62 @@ client.channelManage().deleteChannel(text.getId());
 client.on(ChannelCreateEvent.class, e -> log.info("新子频道 {} / 父频道 {}", e.getId(), e.getGuildId()));
 client.on(ChannelDeleteEvent.class, e -> log.info("子频道已删除 {}", e.getId()));
 // 机器人被拉进/移出频道：GUILD_CREATE / GUILD_DELETE → GuildCreateEvent / GuildDeleteEvent（同包 core.event.guild）
+```
+
+## R17 频道禁言（client.guildSpeak()，对齐官方「频道管理/发言管理」4 端点）
+
+import：`cn.meilinkj.qqbot.api.request.GuildMuteRequest`、`cn.meilinkj.qqbot.api.response.GuildMessageSetting`、`cn.meilinkj.qqbot.api.response.GuildMuteResult`。禁言成功 204 无响应体；时长字段是**字符串秒数**（mute_seconds 与 mute_end_timestamp 二选一，同时赋值以 mute_end_timestamp 为准），解除禁言传字符串 `"0"`。全员禁言与批量禁言同走 PATCH /guilds/{g}/mute，靠请求体 user_ids 区分，传错方法 SDK 直接抛 IAE。机器人需被添加为频道管理员；群聊体系的禁言走 `groupManage().setGroupMute`（R12），不要用本类。
+
+```java
+// 指定成员禁言 1 小时 / 立即解禁
+client.guildSpeak().muteMember(guildId, userId, GuildMuteRequest.muteSeconds("3600"));
+client.guildSpeak().muteMember(guildId, userId, GuildMuteRequest.unmute());   // mute_seconds="0"
+
+// 全员禁言（非管理员不受影响）：按绝对秒级时间戳禁言到点，或 unmute() 解除；请求体不得带 user_ids
+client.guildSpeak().muteAll(guildId, GuildMuteRequest.muteUntil("1782864000"));
+client.guildSpeak().muteAll(guildId, GuildMuteRequest.unmute());
+
+// 批量成员禁言：muteSeconds/muteUntil + setUserIds，成功 200，返回设置成功的 user_ids（官方示例可能只回显部分）
+GuildMuteResult muted = client.guildSpeak().muteMembers(guildId,
+        GuildMuteRequest.muteSeconds("600").setUserIds(List.of(userId1, userId2)));
+List<String> ok = muted.getUserIds();
+GuildMuteResult unmuted = client.guildSpeak().muteMembers(guildId,
+        GuildMuteRequest.unmute().setUserIds(List.of(userId1, userId2)));      // 批量解除同样传 "0" + user_ids
+
+// 查询机器人在频道内的消息频率设置
+GuildMessageSetting setting = client.guildSpeak().getMessageSetting(guildId);
+// setting.getDisableCreateDm() / getDisablePushMsg() / getChannelIds() / getChannelPushMaxNum()
+```
+
+## R18 身份组与子频道权限（client.guildRole() + client.channelPermission()）
+
+import：`cn.meilinkj.qqbot.api.request.GuildRoleRequest`、`cn.meilinkj.qqbot.api.request.GuildMemberRoleRequest`、`cn.meilinkj.qqbot.api.request.ChannelPermissionUpdateRequest`、`cn.meilinkj.qqbot.api.response.GuildRoles`、`cn.meilinkj.qqbot.api.response.Role`、`cn.meilinkj.qqbot.api.response.RoleCreateResult`、`cn.meilinkj.qqbot.api.response.ChannelPermissions`。给成员加/退身份组、修改子频道权限成功均 204；机器人需频道管理员。
+
+```java
+// 身份组：列表（无分页一次全回）→ 创建 → 修改 → 删除
+GuildRoles roles = client.guildRole().getGuildRoles(guildId);          // roles.getRoles()，roleNumLimit 为上限
+RoleCreateResult created = client.guildRole().createGuildRole(guildId,
+        GuildRoleRequest.of("运营组", 16711680L, 1));                   // color=ARGB HEX 转十进制（Long）；hoist 1=成员列表单独展示
+String roleId = created.getRoleId();
+client.guildRole().updateGuildRole(guildId, roleId,
+        new GuildRoleRequest().setName("运营A组"));                     // PATCH 只改传入字段
+client.guildRole().deleteGuildRole(guildId, roleId);
+
+// 成员加组/退组：role_id=5（子频道管理员，Role.DEFAULT_ROLE_CHANNEL_ADMIN）必须用 ofChannel 指定子频道
+client.guildRole().addRoleMember(guildId, userId, roleId);
+client.guildRole().addRoleMember(guildId, userId,
+        Role.DEFAULT_ROLE_CHANNEL_ADMIN, GuildMemberRoleRequest.ofChannel(channelId));
+client.guildRole().removeRoleMember(guildId, userId, roleId);
+client.guildRole().removeRoleMember(guildId, userId,
+        Role.DEFAULT_ROLE_CHANNEL_ADMIN, GuildMemberRoleRequest.ofChannel(channelId));
+
+// 子频道权限：add/remove 为十进制位掩码字符串（可查看 1<<0、可管理 1<<1、可发言 1<<2，
+// 常量 ChannelPermissionApi.PERMISSION_VIEW/PERMISSION_MANAGE/PERMISSION_SPEAK），同一位都为 1 表现为删除；
+// 不支持修改「可管理」位；用户最终生效权限 = 个人权限 ∪ 身份组权限
+ChannelPermissions uc = client.channelPermission().getUserPermissions(channelId, userId);
+// uc.getPermissions() 为十进制权限字符串
+client.channelPermission().updateUserPermissions(channelId, userId,
+        ChannelPermissionUpdateRequest.of("4", "0"));                   // 授予个人「可发言」
+client.channelPermission().updateRolePermissions(channelId, roleId,
+        ChannelPermissionUpdateRequest.of("0", "4"));                   // 删除身份组「可发言」
 ```

@@ -1,9 +1,85 @@
 # Changelog
 
-> 最后修改时间：2026-11-19 11:26:59
+> 最后修改时间：2026-11-20 05:44:35
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [1.2.0] - 2026-11-20
+
+### 新增
+
+- core：凭证获取阶段错误分类。新增 `QQBotAuthException`（`getPlatformCode()` / `isFatal()`），
+  `AccessTokenManager` 按官方公共错误码表把换 token 失败分为两类：
+  10001 账号异常、10004 机器人不存在、11241/11243 token 缺失或校验不通过、
+  11251/11261/11275 appid 错误或缺失、11253 未获接口权限、11254 接口被封禁、
+  11262 不支持 Bot Token 调用、11265 机器人已封禁 → 永久错误（`isFatal()=true`）；
+  11242/11252/11263/11281 系统错误、HTTP 429/5xx、网络异常与未知错误码 → 暂时错误可重试。
+- core：`GatewayLifecycleListener` 网关生命周期回调（`onConnected` / `onReconnecting(attempt, delayMs, mode)` /
+  `onFatal(code, message)` / `onShutdown`），经 `client.onGatewayLifecycle(...)` 注册；
+  `GatewayClient` 新增 `addLifecycleListener()` / `isFatal()` / `getFatalCode()` / `getFatalReason()`，
+  宿主应用可据此感知凭证异常并停管，不再依赖外部轮询探测。
+- core：`QQBotConfig.reconnectSameErrorLimit(int)` 同错误码熔断阈值，默认 5，设为 0 关闭；
+  Starter 新增配置键 `qqbot.reconnect-same-error-limit`。
+- starter：容器内所有 `GatewayLifecycleListener` Bean 自动注册到网关生命周期回调。
+- starter：注解式事件订阅 `@QQBotEvent`（`cn.meilinkj.qqbot.spring.annotation`）——方法参数类型推断订阅的事件，
+  `value({A.class, B.class})` 支持一个方法订阅多种类型，参数为 `BotEvent` 时接收全部事件（未建模事件走 `GenericEvent`）；
+  与接口式 `EventListener` Bean 自动共存，执行线程仍为事件分发线程池，类级 `@Order` 决定注册先后，
+  签名非法（参数个数/类型不符）启动阶段直接抛 `IllegalStateException` 快速失败。
+- starter：注解式网关生命周期订阅 `@QQBotLifecycle`——密封接口 `GatewayLifecycleEvent` 的四个记录
+  `Connected(sessionId, resumed)` / `Reconnecting(attempt, delayMs, mode)` / `Fatal(code, message)` / `Shutdown()`
+  与 `GatewayLifecycleListener` 四个回调一一对应，规则与 `@QQBotEvent` 一致。
+- core/api：测试新增 `GatewayClientReconnectTest`（永久错误停连、同码熔断、fatal 后 start() 重启）
+  与 `AccessTokenManagerTest` 错误分类用例；starter 新增 `QQBotAnnotatedListenerTest`
+  （类型推断/多类型/全事件/生命周期分发/CGLIB 代理/非法签名快速失败）。
+- api：补齐官方「服务端接口/频道管理」与「消息收发/表情表态」剩余全部 41 个 REST 端点，11 个新 API 类
+  （均同步 + Async 成对，`QQBotClient` 提供访问器）：
+  1. `GuildMemberApi`（`client.guildMember()`）频道成员 5 端点：子频道在线成员数、成员列表（after 游标）、
+     身份组成员列表（start_index 翻页）、成员详情、删除成员（带体 DELETE，204）；成员/删成员仅私域机器人可用。
+  2. `GuildRoleApi`（`client.guildRole()`）身份组 6 端点：列表、创建、修改、删除、成员加组/退组
+     （role_id=5 子频道管理员需带 `channel` 请求体；color 为 ARGB HEX 转十进制）。
+  3. `ChannelPermissionApi`（`client.channelPermission()`）子频道权限 4 端点：用户权限与身份组权限的
+     查询/修改（add/remove 双十进制位掩码字符串，修改成功 204）。
+  4. `GuildSpeakApi`（`client.guildSpeak()`）发言管理 4 端点：消息频率设置查询、全员/指定成员/批量成员禁言
+     （全员与批量同路径 `PATCH /guilds/{guild_id}/mute` 靠 user_ids 区分；mute_seconds 为秒字符串、'0' 解除）。
+  5. `AnnouncementApi`（`client.announcement()`）公告 2 端点：创建（消息公告/循环公告）、删除（message_id 支持 all 哨兵）。
+  6. `PinApi`（`client.pin()`）精华消息 3 端点：添加、删除（all 哨兵）、获取（上限 20 条常量校验）。
+  7. `ReactionApi`（`client.reaction()`）表情表态 3 端点：发表/删除（204 无体）、获取表态用户列表（cookie 翻页）；仅频道场景。
+  8. `ScheduleApi`（`client.schedule()`）日程 5 端点：列表（since 毫秒）、详情、创建、修改、删除（204）。
+  9. `ChannelAudioApi`（`client.channelAudio()`）音频 3 端点：音频控制（status 0~3）、机器人上麦/下麦（空对象响应）。
+  10. `ThreadApi`（`client.thread()`）论坛帖子 4 端点：列表（is_finish 翻页）、详情、发表（异步 task_id + 秒级时间戳）、删除（204）。
+      注意响应模型 `Thread` 与 `java.lang.Thread` 同名，业务侧建议全限定引用。
+  11. `ApiPermissionApi`（`client.apiPermission()`）接口授权管理 2 端点：获取频道可用权限列表、发送授权链接
+      （官方默认每频道每天 3 条，最终需频道管理员点击确认）。
+- api/core：`core.model.channel.User` 补充官方成员接口示例中的 `public_flags` / `system` 字段；
+  频道成员接口复用 core 的 `Member` / `User` 模型，不重复建模。
+- 官方「服务端接口/频道管理/小程序相关」两页经核实**不适合服务端封装**（开放数据域加密仅为背景说明、
+  获取频道和当前人信息为小程序前端 `qq.getGuildInfo` 能力），不实现；接口与事件对照表如实标注。
+- 测试新增频道成员/身份组/子频道权限/发言管理/公告/精华/表态/日程/音频/帖子/接口授权 11 个 MockWebServer 测试类，
+  全量 92 → **141 项**（core 40 + api 90 + starter 11）。
+
+### 变更
+
+- core：`GatewayClient` 遇到永久凭证错误不再无限退避重连——直接进入 fatal 终态、停止重连并回调
+  `onFatal`，修复凭证（appId/appSecret 或机器人状态）后显式调用 `start()` 才会重新连接。
+  修复此前 `code=10004 机器人不存在` 一类凭证问题下指数退避无限重试、刷爆日志并浪费接口配额的问题。
+- core：WebSocket 关闭码为官方「RESUME 与 IDENTIFY 均不可重试」的 4001/4002/4010/4011/4012/4013/4014
+  时同样停连（原 4914/4915 停止规则保留），需修改 intents/shard/version 配置或补平台权限后重新 `start()`。
+- core：熔断兜底：同一业务错误码或 WS 关闭码连续失败达到 `reconnectSameErrorLimit` 次即停连并回调
+  `onFatal`；连接成功（READY/RESUMED）或错误码变化时计数重置；无错误码的网络类异常不计入熔断。
+
+### 文档
+
+- Wiki：按官方 api-v2 目录树全量重构为四章（`01-起步指南` / `02-服务端接口` / `03-附录` / `04-更新日志`）
+  共 136 页 + 首页 `00-home.md`，每一级官方章节对应一个 Gitee 嵌套子目录、末级目录里才是文章页；旧十目录 38 页全部删除。
+  新版式硬规则：文章不再写「最后修改时间」「相关页面」「上一章/下一章」（`scripts/update-wiki-meta.py`
+  对 Wiki 停用）；每篇事件文章给编程式 + 注解式双示例；未封装的官方功能保留页面并附
+  `HttpApiClient.executeRaw` 原始调用通道写法；页内按功能标注「1.2.0+」，不写版本发布状态。
+- README / CONTRIBUTING：Wiki 导航表与文档规范同步为四章新结构与新写作规则。
+- Wiki / README / Skill：41 个新封装端点全量同步——`03-附录/01-官方接口对照表.md` 原「SDK 未封装」6 张
+  ⛔ 小表改为真实 SDK 调用（未封装仅剩小程序 2 页与 Webhook），34 个功能页改写为 SDK 用法；
+  skill 三件套新增 11 个 API 类签名与 R17（频道禁言）/R18（身份组与子频道权限）模板（R1~R16 → R1~R18），
+  `dist/qqbot-sdk-skill.zip` 重打。
 
 ## [1.1.0] - 2026-11-19
 

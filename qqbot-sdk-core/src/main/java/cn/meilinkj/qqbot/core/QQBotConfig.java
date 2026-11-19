@@ -27,6 +27,7 @@ public final class QQBotConfig {
     private final int writeTimeoutMs;
     private final long reconnectBaseDelayMs;
     private final long reconnectMaxDelayMs;
+    private final int reconnectSameErrorLimit;
     private final int eventThreads;
 
     private QQBotConfig(Builder b) {
@@ -44,6 +45,7 @@ public final class QQBotConfig {
         this.writeTimeoutMs = b.writeTimeoutMs;
         this.reconnectBaseDelayMs = b.reconnectBaseDelayMs;
         this.reconnectMaxDelayMs = b.reconnectMaxDelayMs;
+        this.reconnectSameErrorLimit = b.reconnectSameErrorLimit;
         this.eventThreads = b.eventThreads;
     }
 
@@ -107,6 +109,11 @@ public final class QQBotConfig {
         return reconnectMaxDelayMs;
     }
 
+    /** 同一业务错误码/WS 关闭码连续失败达到该次数后熔断停连（0 表示关闭熔断）。 */
+    public int getReconnectSameErrorLimit() {
+        return reconnectSameErrorLimit;
+    }
+
     public int getEventThreads() {
         return eventThreads;
     }
@@ -126,6 +133,7 @@ public final class QQBotConfig {
         private int writeTimeoutMs = 15_000;
         private long reconnectBaseDelayMs = 1_000;
         private long reconnectMaxDelayMs = 60_000;
+        private int reconnectSameErrorLimit = 5;
         private int eventThreads = 4;
 
         private Builder(String appId, String appSecret) {
@@ -200,6 +208,12 @@ public final class QQBotConfig {
 
         public Builder reconnectMaxDelayMs(long reconnectMaxDelayMs) {
             this.reconnectMaxDelayMs = reconnectMaxDelayMs;
+            return this;
+        }
+
+        /** 同一业务错误码/WS 关闭码连续失败达到该次数即熔断停止重连，默认 5 次；设为 0 关闭。 */
+        public Builder reconnectSameErrorLimit(int reconnectSameErrorLimit) {
+            this.reconnectSameErrorLimit = Math.max(0, reconnectSameErrorLimit);
             return this;
         }
 
