@@ -1,10 +1,8 @@
 package cn.meilinkj.qqbot.spring;
 
-import cn.meilinkj.qqbot.api.QQBotClient;
-import cn.meilinkj.qqbot.core.QQBotConfig;
-import cn.meilinkj.qqbot.core.event.EventListener;
-import cn.meilinkj.qqbot.core.gateway.GatewayLifecycleListener;
-import cn.meilinkj.qqbot.spring.annotation.QQBotAnnotatedListenerRegistrar;
+import cn.meilinkj.qqbot.runtime.QQBotConfigSource;
+import cn.meilinkj.qqbot.runtime.QQBotManager;
+import cn.meilinkj.qqbot.spring.annotation.QQBotSubscriptionRegistrar;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -14,53 +12,48 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.Bean;
 
 /**
- * Spring Boot 3 自动装配：
+ * Spring Boot 3 自动装配（2.0+）：
  * <ul>
- *   <li>按 qqbot.* 属性构建 {@link QQBotClient}（容器关闭时自动 shutdown）</li>
- *   <li>自动注册容器内所有 {@link EventListener} Bean</li>
- *   <li>自动注册容器内所有 {@link GatewayLifecycleListener} Bean（1.2.0+，感知重连与致命停连）</li>
- *   <li>扫描并注册 {@code @QQBotEvent} / {@code @QQBotLifecycle} 注解方法（1.2.0+）</li>
- *   <li>qqbot.auto-start=true（默认）时应用就绪后自动连接网关</li>
+ *   <li>{@code qqbot.bots.*} 逐台生成实例定义，缺省字段继承 {@code qqbot.shared.*}</li>
+ *   <li>{@link QQBotManager} 管理多台机器人实例，支持运行时动态增删改</li>
+ *   <li>{@link QQBotConfigSource} 配置源：默认用内存源承载 properties，业务方可自行提供
+ *       数据库/配置中心实现接管</li>
+ *   <li>扫描 {@code @QQBotListener}/{@code @QQBotInterceptor}/{@code @QQBotLifecycle} 注解方法、
+ *       {@code QQBotListener<事件>}/{@code QQBotInterceptor<事件>} 接口 Bean 与 {@code QQBotPlugin} Bean，
+ *       按插件形式装到匹配的实例上，新增实例自动补装</li>
+ *   <li>{@code qqbot.attach-at-startup=true}（默认）时应用就绪后挂载配置源并按各台 autoStart 连接</li>
  * </ul>
  */
 @AutoConfiguration
 @EnableConfigurationProperties(QQBotProperties.class)
-@ConditionalOnProperty(prefix = "qqbot", name = "app-id")
+@ConditionalOnProperty(prefix = "qqbot", name = "enabled", matchIfMissing = true)
 public class QQBotAutoConfiguration {
 
-    @Bean(destroyMethod = "shutdown")
+    @Bean
     @ConditionalOnMissingBean
-    public QQBotClient qqBotClient(QQBotProperties properties,
-                                   ObjectProvider<EventListener<?>> listeners,
-                                   ObjectProvider<GatewayLifecycleListener> lifecycleListeners) {
-        QQBotConfig.Builder builder = QQBotConfig.builder(properties.getAppId(), properties.getAppSecret())
-                .intents(properties.getIntents())
-                .shard(properties.getShardId(), properties.getNumShards())
-                .maxRetries(properties.getMaxRetries())
-                .requestsPerSecond(properties.getRequestsPerSecond())
-                .eventThreads(properties.getEventThreads());
-        if (properties.getBaseUrl() != null && !properties.getBaseUrl().isBlank()) {
-            builder.baseUrl(properties.getBaseUrl());
-        }
-        if (properties.getReconnectSameErrorLimit() != null) {
-            builder.reconnectSameErrorLimit(properties.getReconnectSameErrorLimit());
-        }
-        QQBotClient client = new QQBotClient(builder.build());
-        listeners.orderedStream().forEach(client::on);
-        lifecycleListeners.orderedStream().forEach(client::onGatewayLifecycle);
-        return client;
+    public QQBotManager qqBotManager() {
+        return new QQBotManager();
     }
 
     @Bean
-    public QQBotAnnotatedListenerRegistrar qqBotAnnotatedListenerRegistrar(ObjectProvider<QQBotClient> clientProvider) {
-        return new QQBotAnnotatedListenerRegistrar(clientProvider);
+    @ConditionalOnMissingBean(QQBotConfigSource.class)
+    public PropertiesQQBotConfigSource qqBotConfigSource(QQBotProperties properties) {
+        properties.validate();
+        return new PropertiesQQBotConfigSource(properties);
     }
 
     @Bean
-    public ApplicationRunner qqBotGatewayRunner(QQBotClient client, QQBotProperties properties) {
+    public QQBotSubscriptionRegistrar qqBotSubscriptionRegistrar(ObjectProvider<QQBotManager> managerProvider) {
+        return new QQBotSubscriptionRegistrar(managerProvider);
+    }
+
+    /** 应用就绪后挂载配置源：此时所有 Bean 已就绪，订阅已装配，实例才建立连接。 */
+    @Bean
+    public ApplicationRunner qqBotAttachRunner(QQBotManager manager, QQBotConfigSource source,
+                                               QQBotProperties properties) {
         return args -> {
-            if (properties.isAutoStart()) {
-                client.start();
+            if (properties.isAttachAtStartup()) {
+                manager.attach(source);
             }
         };
     }

@@ -2,7 +2,7 @@ package cn.meilinkj.qqbot.core.gateway;
 
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.auth.AccessTokenManager;
-import cn.meilinkj.qqbot.core.event.EventDispatcher;
+import cn.meilinkj.qqbot.core.event.QQBotEventBus;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
@@ -28,7 +28,7 @@ class GatewayClientReconnectTest {
     private MockWebServer server;
     private OkHttpClient httpClient;
     private HttpApiClient http;
-    private EventDispatcher dispatcher;
+    private QQBotEventBus bus;
     private GatewayClient gateway;
 
     @BeforeEach
@@ -47,8 +47,8 @@ class GatewayClientReconnectTest {
                 .build();
         AccessTokenManager tokenManager = new AccessTokenManager(config, httpClient);
         http = new HttpApiClient(config, tokenManager, httpClient);
-        dispatcher = new EventDispatcher(1);
-        gateway = new GatewayClient(config, tokenManager, http, dispatcher);
+        bus = new QQBotEventBus(config, "reconnect-test");
+        gateway = new GatewayClient(config, tokenManager, http, bus);
     }
 
     @AfterEach
@@ -56,8 +56,8 @@ class GatewayClientReconnectTest {
         if (gateway != null) {
             gateway.shutdown();
         }
-        if (dispatcher != null) {
-            dispatcher.shutdown();
+        if (bus != null) {
+            bus.shutdown();
         }
         if (http != null) {
             http.shutdown();

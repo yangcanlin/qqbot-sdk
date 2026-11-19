@@ -1,6 +1,7 @@
 package cn.meilinkj.qqbot.core.event;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.event.friend.FriendDelEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupJoinRequestEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberAddEvent;
@@ -33,20 +34,21 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 事件分发测试：类型化监听、泛型解析、原始监听、异常隔离、未知事件兜底。
+ * 事件总线分发测试：类型化监听、处理器接口登记、原始监听、异常隔离、未知事件兜底；
+ * 以及事件建模与官方 Payload 字段解析。
  */
-class EventDispatcherTest {
+class QQBotEventBusTest {
 
-    private EventDispatcher dispatcher;
+    private QQBotEventBus bus;
 
     @BeforeEach
     void setUp() {
-        dispatcher = new EventDispatcher(2);
+        bus = new QQBotEventBus(QQBotConfig.builder("test-app", "test-secret").eventThreads(2).build(), "test");
     }
 
     @AfterEach
     void tearDown() {
-        dispatcher.shutdown();
+        bus.shutdown();
     }
 
     private static Payload groupMessagePayload() {
@@ -63,11 +65,11 @@ class EventDispatcherTest {
     void typedListenerReceivesMappedEventWithMeta() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<GroupAtMessageCreateEvent> received = new AtomicReference<>();
-        dispatcher.addListener(GroupAtMessageCreateEvent.class, e -> {
+        bus.on(GroupAtMessageCreateEvent.class).register(e -> {
             received.set(e);
             latch.countDown();
         });
-        dispatcher.dispatch(groupMessagePayload());
+        bus.dispatch(groupMessagePayload());
         assertTrue(latch.await(5, TimeUnit.SECONDS));
 
         GroupAtMessageCreateEvent e = received.get();
@@ -80,30 +82,35 @@ class EventDispatcherTest {
     }
 
     @Test
-    void genericListenerResolvesEventType() throws Exception {
+    void handlerRegisteredThroughScopeReceivesEvent() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<String> content = new AtomicReference<>();
-        dispatcher.addListener(new EventListener<GroupAtMessageCreateEvent>() {
+        QQBotScope scope = bus.scope("checkin");
+        scope.on(GroupAtMessageCreateEvent.class).register(new QQBotEventHandler<GroupAtMessageCreateEvent>() {
             @Override
             public void onEvent(GroupAtMessageCreateEvent event) {
                 content.set(event.getContent());
                 latch.countDown();
             }
         });
-        dispatcher.dispatch(groupMessagePayload());
+        bus.dispatch(groupMessagePayload());
         assertTrue(latch.await(5, TimeUnit.SECONDS));
         assertEquals("hello", content.get());
+
+        scope.close();
+        assertEquals(0, scope.handles().size());
+        assertEquals(0, bus.handles("checkin").size());
     }
 
     @Test
     void rawListenerReceivesOriginalNode() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<JsonNode> raw = new AtomicReference<>();
-        dispatcher.addRawListener("GROUP_AT_MESSAGE_CREATE", d -> {
+        bus.onRaw("GROUP_AT_MESSAGE_CREATE", d -> {
             raw.set(d);
             latch.countDown();
         });
-        dispatcher.dispatch(groupMessagePayload());
+        bus.dispatch(groupMessagePayload());
         assertTrue(latch.await(5, TimeUnit.SECONDS));
         assertEquals("MSG1", raw.get().get("id").asText());
     }
@@ -111,11 +118,11 @@ class EventDispatcherTest {
     @Test
     void listenerExceptionDoesNotAffectOthers() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
-        dispatcher.addListener(GroupAtMessageCreateEvent.class, e -> {
+        bus.on(GroupAtMessageCreateEvent.class).register(e -> {
             throw new IllegalStateException("boom");
         });
-        dispatcher.addListener(GroupAtMessageCreateEvent.class, e -> latch.countDown());
-        dispatcher.dispatch(groupMessagePayload());
+        bus.on(GroupAtMessageCreateEvent.class).register(e -> latch.countDown());
+        bus.dispatch(groupMessagePayload());
         assertTrue(latch.await(5, TimeUnit.SECONDS));
     }
 
@@ -123,7 +130,7 @@ class EventDispatcherTest {
     void unknownEventFallsBackToGenericEvent() throws Exception {
         CountDownLatch latch = new CountDownLatch(1);
         AtomicReference<BotEvent> received = new AtomicReference<>();
-        dispatcher.addListener(GenericEvent.class, e -> {
+        bus.on(GenericEvent.class).register(e -> {
             received.set(e);
             latch.countDown();
         });
@@ -131,7 +138,7 @@ class EventDispatcherTest {
         p.setOp(0);
         p.setT("SOME_FUTURE_EVENT");
         p.setD(JsonUtil.tree("{\"x\":1}"));
-        dispatcher.dispatch(p);
+        bus.dispatch(p);
         assertTrue(latch.await(5, TimeUnit.SECONDS));
         assertInstanceOf(GenericEvent.class, received.get());
         assertEquals("SOME_FUTURE_EVENT", received.get().getEventType());

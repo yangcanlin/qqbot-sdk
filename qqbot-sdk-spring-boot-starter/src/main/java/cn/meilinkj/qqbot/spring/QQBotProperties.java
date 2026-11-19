@@ -1,139 +1,489 @@
 package cn.meilinkj.qqbot.spring;
 
-import cn.meilinkj.qqbot.core.gateway.Intents;
+import cn.meilinkj.qqbot.core.QQBotConfig;
+import cn.meilinkj.qqbot.runtime.QQBotDefinition;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
 /**
- * QQ 机器人配置属性（前缀 qqbot）。
+ * QQ 机器人配置属性（前缀 {@code qqbot}，2.0+）。
+ *
+ * <p>一个应用可以同时跑多台机器人：{@code qqbot.bots.<名字>.*} 每台一段，
+ * 没写的字段继承 {@code qqbot.shared.*}，两级都没写则用 SDK 默认值。</p>
  *
  * <pre>
  * qqbot:
- *   app-id: ${QQBOT_APP_ID}
- *   app-secret: ${QQBOT_APP_SECRET}
- *   intents: 33554432   # GROUP_AND_C2C_EVENT，见 Intents
+ *   shared:
+ *     base-url: https://api.bot.qq.com
+ *     intents: 33554432          # GROUP_AND_C2C_EVENT
+ *     event-threads: 4
+ *   bots:
+ *     main:
+ *       app-id: ${QQBOT_MAIN_APP_ID}
+ *       app-secret: ${QQBOT_MAIN_APP_SECRET}
+ *     backup:
+ *       app-id: ${QQBOT_BACKUP_APP_ID}
+ *       app-secret: ${QQBOT_BACKUP_APP_SECRET}
+ *       passive: true            # 备机：保持连接但不派发业务事件
+ *   attach-at-startup: true      # 应用就绪后按配置建实例，并按各台 autoStart 连接
  * </pre>
+ *
+ * <p>凭证一律用环境变量注入，不要写进配置文件提交。</p>
  */
 @ConfigurationProperties(prefix = "qqbot")
 public class QQBotProperties {
 
-    /** 机器人 AppID（必填） */
-    private String appId;
+    /** 是否装配机器人相关 Bean。 */
+    private boolean enabled = true;
 
-    /** 机器人 AppSecret（必填，建议通过环境变量注入，勿硬编码） */
-    private String appSecret;
+    /** 应用就绪后是否把配置源挂到管理器上（挂载即建实例，并按各台 autoStart 连接）。 */
+    private boolean attachAtStartup = true;
 
-    /** OpenAPI 域名，默认 https://api.bot.qq.com */
-    private String baseUrl;
+    /** 全局默认，bots.* 未配置的字段继承这里。 */
+    private Settings shared = new Settings();
 
-    /** 事件订阅 intents 位掩码，默认 GROUP_AND_C2C_EVENT(1<<25)，组合方式见 Intents.of */
-    private long intents = Intents.GROUP_AND_C2C_EVENT.getValue();
+    /** 机器人实例，key 即实例名（插件归属、注解绑定、诊断都按这个名字寻址）。 */
+    private Map<String, Settings> bots = new LinkedHashMap<>();
 
-    /** 分片 ID，默认 0 */
-    private int shardId = 0;
-
-    /** 分片总数，默认 1 */
-    private int numShards = 1;
-
-    /** 最大重试次数 */
-    private int maxRetries = 3;
-
-    /** 客户端每秒请求限流 */
-    private int requestsPerSecond = 20;
-
-    /** 事件分发线程数 */
-    private int eventThreads = 4;
-
-    /** 网关重连熔断：同一错误码连续失败达到该次数即停连（0 关闭），不设置则用 SDK 默认 5 */
-    private Integer reconnectSameErrorLimit;
-
-    /** 应用就绪后是否自动连接网关，默认 true */
-    private boolean autoStart = true;
-
-    public String getAppId() {
-        return appId;
+    public boolean isEnabled() {
+        return enabled;
     }
 
-    public void setAppId(String appId) {
-        this.appId = appId;
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
     }
 
-    public String getAppSecret() {
-        return appSecret;
+    public boolean isAttachAtStartup() {
+        return attachAtStartup;
     }
 
-    public void setAppSecret(String appSecret) {
-        this.appSecret = appSecret;
+    public void setAttachAtStartup(boolean attachAtStartup) {
+        this.attachAtStartup = attachAtStartup;
     }
 
-    public String getBaseUrl() {
-        return baseUrl;
+    public Settings getShared() {
+        return shared;
     }
 
-    public void setBaseUrl(String baseUrl) {
-        this.baseUrl = baseUrl;
+    public void setShared(Settings shared) {
+        this.shared = shared == null ? new Settings() : shared;
     }
 
-    public long getIntents() {
-        return intents;
+    public Map<String, Settings> getBots() {
+        return bots;
     }
 
-    public void setIntents(long intents) {
-        this.intents = intents;
+    public void setBots(Map<String, Settings> bots) {
+        this.bots = bots == null ? new LinkedHashMap<>() : new LinkedHashMap<>(bots);
     }
 
-    public int getShardId() {
-        return shardId;
+    /** 配置了哪些实例名。 */
+    public List<String> botNames() {
+        return List.copyOf(bots.keySet());
     }
 
-    public void setShardId(int shardId) {
-        this.shardId = shardId;
+    /** 解析为全部实例定义。 */
+    public List<QQBotDefinition> toDefinitions() {
+        List<QQBotDefinition> definitions = new ArrayList<>(bots.size());
+        for (Map.Entry<String, Settings> entry : bots.entrySet()) {
+            definitions.add(toDefinition(entry.getKey(), entry.getValue()));
+        }
+        return definitions;
     }
 
-    public int getNumShards() {
-        return numShards;
+    /** 单台解析：本级与 {@code shared} 合并后构建。 */
+    public QQBotDefinition toDefinition(String name, Settings bot) {
+        Effective e = Effective.of(shared, bot);
+        QQBotConfig config = QQBotConfig.builder(e.appId, e.appSecret)
+                .baseUrl(e.baseUrl)
+                .intents(e.intents)
+                .shard(e.shardId, e.numShards)
+                .maxRetries(e.maxRetries)
+                .retryBaseDelayMs(e.retryBaseDelayMs)
+                .retryMaxDelayMs(e.retryMaxDelayMs)
+                .requestsPerSecond(e.requestsPerSecond)
+                .connectTimeoutMs(e.connectTimeoutMs)
+                .readTimeoutMs(e.readTimeoutMs)
+                .writeTimeoutMs(e.writeTimeoutMs)
+                .reconnectBaseDelayMs(e.reconnectBaseDelayMs)
+                .reconnectMaxDelayMs(e.reconnectMaxDelayMs)
+                .reconnectSameErrorLimit(e.reconnectSameErrorLimit)
+                .eventThreads(e.eventThreads)
+                .eventQueueCapacity(e.eventQueueCapacity)
+                .decisionTimeoutMs(e.decisionTimeoutMs)
+                .dedupeEnabled(e.dedupeEnabled)
+                .dedupeMaxEntries(e.dedupeMaxEntries)
+                .dedupeTtlMs(e.dedupeTtlMs)
+                .build();
+        return QQBotDefinition.builder(name, config)
+                .autoStart(e.autoStart)
+                .passive(e.passive)
+                .tags(e.tags)
+                .build();
     }
 
-    public void setNumShards(int numShards) {
-        this.numShards = numShards;
+    /** 启动期校验：实例非空、每台凭证齐全。 */
+    public void validate() {
+        if (bots.isEmpty()) {
+            throw new IllegalStateException("qqbot.bots 未配置任何机器人实例；至少配置一段 "
+                    + "qqbot.bots.<名字>.app-id / app-secret，或自行提供 QQBotConfigSource Bean");
+        }
+        List<String> missing = new ArrayList<>();
+        for (Map.Entry<String, Settings> entry : bots.entrySet()) {
+            Effective e = Effective.of(shared, entry.getValue());
+            if (isBlank(e.appId) || isBlank(e.appSecret)) {
+                missing.add(entry.getKey());
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException(String.format(Locale.ROOT,
+                    "以下机器人实例缺少 app-id/app-secret：%s（建议用环境变量注入，勿硬编码）", missing));
+        }
     }
 
-    public int getMaxRetries() {
-        return maxRetries;
+    private static boolean isBlank(String value) {
+        return value == null || value.isBlank();
     }
 
-    public void setMaxRetries(int maxRetries) {
-        this.maxRetries = maxRetries;
+    /**
+     * 一段配置：{@code qqbot.shared} 与每个 {@code qqbot.bots.<名字>} 共用本结构。
+     * 除实例名外的字段全部允许不填，不填即继承上一级。
+     */
+    public static class Settings {
+
+        private String appId;
+        private String appSecret;
+        private String baseUrl;
+        private Long intents;
+        private Integer shardId;
+        private Integer numShards;
+        private Integer maxRetries;
+        private Long retryBaseDelayMs;
+        private Long retryMaxDelayMs;
+        private Integer requestsPerSecond;
+        private Integer connectTimeoutMs;
+        private Integer readTimeoutMs;
+        private Integer writeTimeoutMs;
+        private Long reconnectBaseDelayMs;
+        private Long reconnectMaxDelayMs;
+        private Integer reconnectSameErrorLimit;
+        private Integer eventThreads;
+        private Integer eventQueueCapacity;
+        private Long decisionTimeoutMs;
+        private Boolean dedupeEnabled;
+        private Integer dedupeMaxEntries;
+        private Long dedupeTtlMs;
+        private Boolean autoStart;
+        private Boolean passive;
+        private Map<String, String> tags = new LinkedHashMap<>();
+
+        public String getAppId() {
+            return appId;
+        }
+
+        public void setAppId(String appId) {
+            this.appId = appId;
+        }
+
+        public String getAppSecret() {
+            return appSecret;
+        }
+
+        public void setAppSecret(String appSecret) {
+            this.appSecret = appSecret;
+        }
+
+        public String getBaseUrl() {
+            return baseUrl;
+        }
+
+        public void setBaseUrl(String baseUrl) {
+            this.baseUrl = baseUrl;
+        }
+
+        public Long getIntents() {
+            return intents;
+        }
+
+        public void setIntents(Long intents) {
+            this.intents = intents;
+        }
+
+        public Integer getShardId() {
+            return shardId;
+        }
+
+        public void setShardId(Integer shardId) {
+            this.shardId = shardId;
+        }
+
+        public Integer getNumShards() {
+            return numShards;
+        }
+
+        public void setNumShards(Integer numShards) {
+            this.numShards = numShards;
+        }
+
+        public Integer getMaxRetries() {
+            return maxRetries;
+        }
+
+        public void setMaxRetries(Integer maxRetries) {
+            this.maxRetries = maxRetries;
+        }
+
+        public Long getRetryBaseDelayMs() {
+            return retryBaseDelayMs;
+        }
+
+        public void setRetryBaseDelayMs(Long retryBaseDelayMs) {
+            this.retryBaseDelayMs = retryBaseDelayMs;
+        }
+
+        public Long getRetryMaxDelayMs() {
+            return retryMaxDelayMs;
+        }
+
+        public void setRetryMaxDelayMs(Long retryMaxDelayMs) {
+            this.retryMaxDelayMs = retryMaxDelayMs;
+        }
+
+        public Integer getRequestsPerSecond() {
+            return requestsPerSecond;
+        }
+
+        public void setRequestsPerSecond(Integer requestsPerSecond) {
+            this.requestsPerSecond = requestsPerSecond;
+        }
+
+        public Integer getConnectTimeoutMs() {
+            return connectTimeoutMs;
+        }
+
+        public void setConnectTimeoutMs(Integer connectTimeoutMs) {
+            this.connectTimeoutMs = connectTimeoutMs;
+        }
+
+        public Integer getReadTimeoutMs() {
+            return readTimeoutMs;
+        }
+
+        public void setReadTimeoutMs(Integer readTimeoutMs) {
+            this.readTimeoutMs = readTimeoutMs;
+        }
+
+        public Integer getWriteTimeoutMs() {
+            return writeTimeoutMs;
+        }
+
+        public void setWriteTimeoutMs(Integer writeTimeoutMs) {
+            this.writeTimeoutMs = writeTimeoutMs;
+        }
+
+        public Long getReconnectBaseDelayMs() {
+            return reconnectBaseDelayMs;
+        }
+
+        public void setReconnectBaseDelayMs(Long reconnectBaseDelayMs) {
+            this.reconnectBaseDelayMs = reconnectBaseDelayMs;
+        }
+
+        public Long getReconnectMaxDelayMs() {
+            return reconnectMaxDelayMs;
+        }
+
+        public void setReconnectMaxDelayMs(Long reconnectMaxDelayMs) {
+            this.reconnectMaxDelayMs = reconnectMaxDelayMs;
+        }
+
+        public Integer getReconnectSameErrorLimit() {
+            return reconnectSameErrorLimit;
+        }
+
+        public void setReconnectSameErrorLimit(Integer reconnectSameErrorLimit) {
+            this.reconnectSameErrorLimit = reconnectSameErrorLimit;
+        }
+
+        public Integer getEventThreads() {
+            return eventThreads;
+        }
+
+        public void setEventThreads(Integer eventThreads) {
+            this.eventThreads = eventThreads;
+        }
+
+        public Integer getEventQueueCapacity() {
+            return eventQueueCapacity;
+        }
+
+        public void setEventQueueCapacity(Integer eventQueueCapacity) {
+            this.eventQueueCapacity = eventQueueCapacity;
+        }
+
+        public Long getDecisionTimeoutMs() {
+            return decisionTimeoutMs;
+        }
+
+        public void setDecisionTimeoutMs(Long decisionTimeoutMs) {
+            this.decisionTimeoutMs = decisionTimeoutMs;
+        }
+
+        public Boolean getDedupeEnabled() {
+            return dedupeEnabled;
+        }
+
+        public void setDedupeEnabled(Boolean dedupeEnabled) {
+            this.dedupeEnabled = dedupeEnabled;
+        }
+
+        public Integer getDedupeMaxEntries() {
+            return dedupeMaxEntries;
+        }
+
+        public void setDedupeMaxEntries(Integer dedupeMaxEntries) {
+            this.dedupeMaxEntries = dedupeMaxEntries;
+        }
+
+        public Long getDedupeTtlMs() {
+            return dedupeTtlMs;
+        }
+
+        public void setDedupeTtlMs(Long dedupeTtlMs) {
+            this.dedupeTtlMs = dedupeTtlMs;
+        }
+
+        public Boolean getAutoStart() {
+            return autoStart;
+        }
+
+        public void setAutoStart(Boolean autoStart) {
+            this.autoStart = autoStart;
+        }
+
+        public Boolean getPassive() {
+            return passive;
+        }
+
+        public void setPassive(Boolean passive) {
+            this.passive = passive;
+        }
+
+        public Map<String, String> getTags() {
+            return tags;
+        }
+
+        public void setTags(Map<String, String> tags) {
+            this.tags = tags == null ? new LinkedHashMap<>() : new LinkedHashMap<>(tags);
+        }
     }
 
-    public int getRequestsPerSecond() {
-        return requestsPerSecond;
-    }
+    /** 合并 {@code shared → bot} 后的有效配置，未填写的字段取 SDK 默认值。 */
+    private record Effective(String appId, String appSecret, String baseUrl, long intents, int shardId,
+                             int numShards, int maxRetries, long retryBaseDelayMs, long retryMaxDelayMs,
+                             int requestsPerSecond, int connectTimeoutMs, int readTimeoutMs, int writeTimeoutMs,
+                             long reconnectBaseDelayMs, long reconnectMaxDelayMs, int reconnectSameErrorLimit,
+                             int eventThreads, int eventQueueCapacity, long decisionTimeoutMs,
+                             boolean dedupeEnabled, int dedupeMaxEntries, long dedupeTtlMs,
+                             boolean autoStart, boolean passive, Map<String, String> tags) {
 
-    public void setRequestsPerSecond(int requestsPerSecond) {
-        this.requestsPerSecond = requestsPerSecond;
-    }
+        private static final Settings SDK_DEFAULTS = sdkDefaults();
 
-    public int getEventThreads() {
-        return eventThreads;
-    }
+        private static Effective of(Settings shared, Settings bot) {
+            Settings parent = or(shared, SDK_DEFAULTS);
+            Settings self = or(bot, new Settings());
+            Map<String, String> tags = new LinkedHashMap<>(parent.getTags());
+            tags.putAll(self.getTags());
+            return new Effective(
+                    pick(self.getAppId(), parent.getAppId()),
+                    pick(self.getAppSecret(), parent.getAppSecret()),
+                    pick(self.getBaseUrl(), parent.getBaseUrl()),
+                    pick(self.getIntents(), parent.getIntents()),
+                    pick(self.getShardId(), parent.getShardId()),
+                    pick(self.getNumShards(), parent.getNumShards()),
+                    pick(self.getMaxRetries(), parent.getMaxRetries()),
+                    pick(self.getRetryBaseDelayMs(), parent.getRetryBaseDelayMs()),
+                    pick(self.getRetryMaxDelayMs(), parent.getRetryMaxDelayMs()),
+                    pick(self.getRequestsPerSecond(), parent.getRequestsPerSecond()),
+                    pick(self.getConnectTimeoutMs(), parent.getConnectTimeoutMs()),
+                    pick(self.getReadTimeoutMs(), parent.getReadTimeoutMs()),
+                    pick(self.getWriteTimeoutMs(), parent.getWriteTimeoutMs()),
+                    pick(self.getReconnectBaseDelayMs(), parent.getReconnectBaseDelayMs()),
+                    pick(self.getReconnectMaxDelayMs(), parent.getReconnectMaxDelayMs()),
+                    pick(self.getReconnectSameErrorLimit(), parent.getReconnectSameErrorLimit()),
+                    pick(self.getEventThreads(), parent.getEventThreads()),
+                    pick(self.getEventQueueCapacity(), parent.getEventQueueCapacity()),
+                    pick(self.getDecisionTimeoutMs(), parent.getDecisionTimeoutMs()),
+                    pick(self.getDedupeEnabled(), parent.getDedupeEnabled()),
+                    pick(self.getDedupeMaxEntries(), parent.getDedupeMaxEntries()),
+                    pick(self.getDedupeTtlMs(), parent.getDedupeTtlMs()),
+                    pick(self.getAutoStart(), parent.getAutoStart()),
+                    pick(self.getPassive(), parent.getPassive()),
+                    tags);
+        }
 
-    public void setEventThreads(int eventThreads) {
-        this.eventThreads = eventThreads;
-    }
+        private static Settings or(Settings value, Settings fallback) {
+            return value == null ? fallback : value;
+        }
 
-    public Integer getReconnectSameErrorLimit() {
-        return reconnectSameErrorLimit;
-    }
+        /**
+         * SDK 默认值取自一份最小配置，避免这里与核心配置重复维护常量；
+         * {@code appId/appSecret} 与连接行为字段保持为 null（不填则报错或使用核心默认）。
+         */
+        private static Settings sdkDefaults() {
+            QQBotConfig config = QQBotConfig.builder("defaults", "defaults").build();
+            Settings defaults = new Settings();
+            defaults.setBaseUrl(config.getBaseUrl());
+            defaults.setIntents(config.getIntents());
+            defaults.setShardId(config.getShard()[0]);
+            defaults.setNumShards(config.getShard()[1]);
+            defaults.setMaxRetries(config.getMaxRetries());
+            defaults.setRetryBaseDelayMs(config.getRetryBaseDelayMs());
+            defaults.setRetryMaxDelayMs(config.getRetryMaxDelayMs());
+            defaults.setRequestsPerSecond(config.getRequestsPerSecond());
+            defaults.setConnectTimeoutMs(config.getConnectTimeoutMs());
+            defaults.setReadTimeoutMs(config.getReadTimeoutMs());
+            defaults.setWriteTimeoutMs(config.getWriteTimeoutMs());
+            defaults.setReconnectBaseDelayMs(config.getReconnectBaseDelayMs());
+            defaults.setReconnectMaxDelayMs(config.getReconnectMaxDelayMs());
+            defaults.setReconnectSameErrorLimit(config.getReconnectSameErrorLimit());
+            defaults.setEventThreads(config.getEventThreads());
+            defaults.setEventQueueCapacity(config.getEventQueueCapacity());
+            defaults.setDecisionTimeoutMs(config.getDecisionTimeoutMs());
+            defaults.setDedupeEnabled(config.isDedupeEnabled());
+            defaults.setDedupeMaxEntries(config.getDedupeMaxEntries());
+            defaults.setDedupeTtlMs(config.getDedupeTtlMs());
+            defaults.setAutoStart(true);
+            defaults.setPassive(false);
+            return defaults;
+        }
 
-    public void setReconnectSameErrorLimit(Integer reconnectSameErrorLimit) {
-        this.reconnectSameErrorLimit = reconnectSameErrorLimit;
-    }
+        private static String pick(String self, String parent) {
+            return self != null && !self.isBlank() ? self : parent;
+        }
 
-    public boolean isAutoStart() {
-        return autoStart;
-    }
+        private static long pick(Long self, Long parent) {
+            return self != null ? self : require(parent, "intents");
+        }
 
-    public void setAutoStart(boolean autoStart) {
-        this.autoStart = autoStart;
+        private static int pick(Integer self, Integer parent) {
+            return self != null ? self : require(parent, "数值项");
+        }
+
+        private static boolean pick(Boolean self, Boolean parent) {
+            return self != null ? self : require(parent, "布尔项");
+        }
+
+        private static <T> T require(T value, String field) {
+            if (value == null) {
+                throw new IllegalStateException("配置项 " + field + " 缺少有效值");
+            }
+            return value;
+        }
     }
 }

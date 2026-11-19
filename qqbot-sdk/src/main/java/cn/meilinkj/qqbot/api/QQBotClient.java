@@ -1,12 +1,9 @@
 package cn.meilinkj.qqbot.api;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.api.support.MsgSeqAllocator;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.auth.AccessTokenManager;
-import cn.meilinkj.qqbot.core.event.BotEvent;
-import cn.meilinkj.qqbot.core.event.EventDispatcher;
-import cn.meilinkj.qqbot.core.event.EventListener;
+import cn.meilinkj.qqbot.core.event.QQBotEventBus;
 import cn.meilinkj.qqbot.core.gateway.GatewayClient;
 import cn.meilinkj.qqbot.core.gateway.GatewayLifecycleListener;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
@@ -14,18 +11,20 @@ import okhttp3.OkHttpClient;
 
 import java.time.Duration;
 import java.util.Objects;
-import java.util.function.Consumer;
 
 /**
- * SDK 统一入口：组装鉴权、HTTP、网关、事件分发与各业务 API。
+ * SDK 接口调用入口：组装鉴权、HTTP、网关、事件总线与各业务 API。
+ *
+ * <p>2.0 起事件订阅统一走 {@link #bus()}（或用 {@code cn.meilinkj.qqbot.runtime.QQBot}
+ * 一台实例一个入口）：</p>
  *
  * <pre>{@code
  * QQBotConfig config = QQBotConfig.builder(appId, appSecret)
  *         .intents(Intents.of(Intents.GROUP_AND_C2C_EVENT))
  *         .build();
  * try (QQBotClient client = new QQBotClient(config)) {
- *     client.on(GroupAtMessageCreateEvent.class, e ->
- *             client.group().replyText(e.getGroupOpenid(), e.getId(), e.getContent()));
+ *     client.bus().on(GroupAtMessageCreateEvent.class)
+ *             .register(e -> client.group().replyText(e.getGroupOpenid(), e.getId(), e.getContent()));
  *     client.start();
  * }
  * }</pre>
@@ -38,7 +37,7 @@ public class QQBotClient implements AutoCloseable {
     private final OkHttpClient httpClient;
     private final AccessTokenManager tokenManager;
     private final HttpApiClient http;
-    private final EventDispatcher dispatcher;
+    private final QQBotEventBus bus;
     private final GatewayClient gateway;
     private final BotApi botApi;
     private final GroupApi groupApi;
@@ -63,6 +62,13 @@ public class QQBotClient implements AutoCloseable {
     private final ApiPermissionApi apiPermissionApi;
 
     public QQBotClient(QQBotConfig config) {
+        this(config, config.getAppId());
+    }
+
+    /**
+     * @param busName 事件总线名称，只影响线程名与诊断输出；多台实例在同一进程内建议传机器人名字
+     */
+    public QQBotClient(QQBotConfig config, String busName) {
         this.config = Objects.requireNonNull(config, "config 不能为空");
         this.httpClient = new OkHttpClient.Builder()
                 .connectTimeout(Duration.ofMillis(config.getConnectTimeoutMs()))
@@ -71,8 +77,8 @@ public class QQBotClient implements AutoCloseable {
                 .build();
         this.tokenManager = new AccessTokenManager(config, httpClient);
         this.http = new HttpApiClient(config, tokenManager, httpClient);
-        this.dispatcher = new EventDispatcher(config.getEventThreads());
-        this.gateway = new GatewayClient(config, tokenManager, http, dispatcher);
+        this.bus = new QQBotEventBus(config, busName);
+        this.gateway = new GatewayClient(config, tokenManager, http, bus);
         MsgSeqAllocator seqAllocator = new MsgSeqAllocator();
         this.botApi = new BotApi(http);
         this.groupApi = new GroupApi(http, seqAllocator);
@@ -102,28 +108,15 @@ public class QQBotClient implements AutoCloseable {
         gateway.start();
     }
 
-    /** 注册类型化事件监听器（事件类型由泛型参数解析）。 */
-    public <E extends BotEvent> QQBotClient on(EventListener<E> listener) {
-        dispatcher.addListener(listener);
-        return this;
-    }
-
-    /** 注册指定事件类型的监听器。 */
-    public <E extends BotEvent> QQBotClient on(Class<E> eventType, Consumer<E> consumer) {
-        dispatcher.addListener(eventType, consumer);
-        return this;
-    }
-
-    /** 注册原始事件监听器（按官方事件名，d 为原始 JsonNode，适用于未建模事件）。 */
-    public QQBotClient onRaw(String eventType, Consumer<JsonNode> consumer) {
-        dispatcher.addRawListener(eventType, consumer);
-        return this;
-    }
-
     /** 注册网关生命周期回调（1.2.0+）：连接成功、重连计划、不可恢复错误停连、关闭。 */
     public QQBotClient onGatewayLifecycle(GatewayLifecycleListener listener) {
         gateway.addLifecycleListener(listener);
         return this;
+    }
+
+    /** 注销网关生命周期回调。 */
+    public void removeGatewayLifecycle(GatewayLifecycleListener listener) {
+        gateway.removeLifecycleListener(listener);
     }
 
     /** 官方：机器人章节接口 GET /users/@me、GET /users/@me/guilds、GET /v2/groups/{group_openid}/bot_state、POST /v2/generate_url_link（详情/频道列表/群内状态/分享链接）。 */
@@ -235,18 +228,24 @@ public class QQBotClient implements AutoCloseable {
         return gateway;
     }
 
-    public EventDispatcher dispatcher() {
-        return dispatcher;
+    /** 事件总线（2.0+）：订阅、拦截、去重与登记诊断都在此处。 */
+    public QQBotEventBus bus() {
+        return bus;
     }
 
     public QQBotConfig getConfig() {
         return config;
     }
 
-    /** 关闭网关、事件线程池与 HTTP 资源。 */
+    /** 断开网关，保留事件总线、订阅登记与 HTTP 资源，可再次 {@link #start()}。 */
+    public void stop() {
+        gateway.disconnect();
+    }
+
+    /** 关闭网关、事件通道与 HTTP 资源。 */
     public void shutdown() {
         gateway.shutdown();
-        dispatcher.shutdown();
+        bus.shutdown();
         http.shutdown();
         httpClient.dispatcher().executorService().shutdown();
         httpClient.connectionPool().evictAll();

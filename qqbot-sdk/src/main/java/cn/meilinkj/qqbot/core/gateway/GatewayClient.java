@@ -3,7 +3,7 @@ package cn.meilinkj.qqbot.core.gateway;
 import com.fasterxml.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.auth.AccessTokenManager;
-import cn.meilinkj.qqbot.core.event.EventDispatcher;
+import cn.meilinkj.qqbot.core.event.QQBotEventBus;
 import cn.meilinkj.qqbot.core.exception.ApiException;
 import cn.meilinkj.qqbot.core.exception.QQBotAuthException;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
@@ -48,7 +48,7 @@ public class GatewayClient {
     private final QQBotConfig config;
     private final AccessTokenManager tokenManager;
     private final HttpApiClient http;
-    private final EventDispatcher dispatcher;
+    private final QQBotEventBus bus;
     private final ScheduledExecutorService scheduler;
 
     private final AtomicLong lastSeq = new AtomicLong(-1);
@@ -71,11 +71,11 @@ public class GatewayClient {
     private ScheduledFuture<?> heartbeatTask;
 
     public GatewayClient(QQBotConfig config, AccessTokenManager tokenManager,
-                         HttpApiClient http, EventDispatcher dispatcher) {
+                         HttpApiClient http, QQBotEventBus bus) {
         this.config = config;
         this.tokenManager = tokenManager;
         this.http = http;
-        this.dispatcher = dispatcher;
+        this.bus = bus;
         this.scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "qqbot-gateway");
             t.setDaemon(true);
@@ -104,6 +104,11 @@ public class GatewayClient {
         lifecycleListeners.add(Objects.requireNonNull(listener, "listener 不能为空"));
     }
 
+    /** 注销生命周期回调；实例释放时由上层调用，避免回调持有者泄漏。 */
+    public void removeLifecycleListener(GatewayLifecycleListener listener) {
+        lifecycleListeners.remove(listener);
+    }
+
     /** 是否因不可恢复错误停止重连。 */
     public boolean isFatal() {
         return fatal;
@@ -117,6 +122,16 @@ public class GatewayClient {
     /** 触发停连的原因描述。 */
     public String getFatalReason() {
         return fatalReason;
+    }
+
+    /**
+     * 主动断开：停止心跳与重连并关闭连接，但保留调度线程与会话状态，
+     * 之后重新 {@link #start()} 会按官方流程 Resume 或重新 Identify。
+     */
+    public void disconnect() {
+        closed = true;
+        stopHeartbeat();
+        closeSocket(1000, "client disconnect");
     }
 
     /** 关闭连接并停止重连。 */
@@ -243,7 +258,7 @@ public class GatewayClient {
             log.info("会话恢复成功 RESUMED");
             notifyConnected(sessionId, true);
         }
-        dispatcher.dispatch(payload);
+        bus.dispatch(payload);
     }
 
     private void startHeartbeat() {

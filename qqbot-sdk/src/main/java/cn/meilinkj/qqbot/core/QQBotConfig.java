@@ -29,6 +29,11 @@ public final class QQBotConfig {
     private final long reconnectMaxDelayMs;
     private final int reconnectSameErrorLimit;
     private final int eventThreads;
+    private final int eventQueueCapacity;
+    private final long decisionTimeoutMs;
+    private final boolean dedupeEnabled;
+    private final int dedupeMaxEntries;
+    private final long dedupeTtlMs;
 
     private QQBotConfig(Builder b) {
         this.appId = b.appId;
@@ -47,6 +52,11 @@ public final class QQBotConfig {
         this.reconnectMaxDelayMs = b.reconnectMaxDelayMs;
         this.reconnectSameErrorLimit = b.reconnectSameErrorLimit;
         this.eventThreads = b.eventThreads;
+        this.eventQueueCapacity = b.eventQueueCapacity;
+        this.decisionTimeoutMs = b.decisionTimeoutMs;
+        this.dedupeEnabled = b.dedupeEnabled;
+        this.dedupeMaxEntries = b.dedupeMaxEntries;
+        this.dedupeTtlMs = b.dedupeTtlMs;
     }
 
     public static Builder builder(String appId, String appSecret) {
@@ -114,8 +124,82 @@ public final class QQBotConfig {
         return reconnectSameErrorLimit;
     }
 
+    /** 事件分区通道数（每台机器人独立）：同一分区内事件严格串行，不同分区并行。 */
     public int getEventThreads() {
         return eventThreads;
+    }
+
+    /** 单个事件分区通道的队列容量，队列满时新事件被丢弃并计数告警。 */
+    public int getEventQueueCapacity() {
+        return eventQueueCapacity;
+    }
+
+    /** 拦截器待决判定（{@code Decision.pending}）的最长等待时间。 */
+    public long getDecisionTimeoutMs() {
+        return decisionTimeoutMs;
+    }
+
+    /** 是否启用内置重复事件去重（拦截链 0 号位），默认关闭。 */
+    public boolean isDedupeEnabled() {
+        return dedupeEnabled;
+    }
+
+    /** 去重记录条数上限，超出按最近最少淘汰。 */
+    public int getDedupeMaxEntries() {
+        return dedupeMaxEntries;
+    }
+
+    /** 去重记录存活时间，与平台被动回复 5 分钟窗口对齐。 */
+    public long getDedupeTtlMs() {
+        return dedupeTtlMs;
+    }
+
+    /** 配置值相等判断：动态配置同步据此决定是否重建实例。 */
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof QQBotConfig other)) {
+            return false;
+        }
+        return intents == other.intents
+                && maxRetries == other.maxRetries
+                && retryBaseDelayMs == other.retryBaseDelayMs
+                && retryMaxDelayMs == other.retryMaxDelayMs
+                && requestsPerSecond == other.requestsPerSecond
+                && connectTimeoutMs == other.connectTimeoutMs
+                && readTimeoutMs == other.readTimeoutMs
+                && writeTimeoutMs == other.writeTimeoutMs
+                && reconnectBaseDelayMs == other.reconnectBaseDelayMs
+                && reconnectMaxDelayMs == other.reconnectMaxDelayMs
+                && reconnectSameErrorLimit == other.reconnectSameErrorLimit
+                && eventThreads == other.eventThreads
+                && eventQueueCapacity == other.eventQueueCapacity
+                && decisionTimeoutMs == other.decisionTimeoutMs
+                && dedupeEnabled == other.dedupeEnabled
+                && dedupeMaxEntries == other.dedupeMaxEntries
+                && dedupeTtlMs == other.dedupeTtlMs
+                && appId.equals(other.appId)
+                && appSecret.equals(other.appSecret)
+                && baseUrl.equals(other.baseUrl)
+                && java.util.Arrays.equals(shard, other.shard);
+    }
+
+    @Override
+    public int hashCode() {
+        int result = Objects.hash(appId, appSecret, baseUrl, intents, maxRetries, retryBaseDelayMs,
+                retryMaxDelayMs, requestsPerSecond, connectTimeoutMs, readTimeoutMs, writeTimeoutMs,
+                reconnectBaseDelayMs, reconnectMaxDelayMs, reconnectSameErrorLimit, eventThreads,
+                eventQueueCapacity, decisionTimeoutMs, dedupeEnabled, dedupeMaxEntries, dedupeTtlMs);
+        return 31 * result + java.util.Arrays.hashCode(shard);
+    }
+
+    @Override
+    public String toString() {
+        return "QQBotConfig[appId=" + appId + ", baseUrl=" + baseUrl + ", intents=" + intents
+                + ", shard=" + java.util.Arrays.toString(shard) + ", eventThreads=" + eventThreads
+                + ", dedupe=" + dedupeEnabled + "]";
     }
 
     public static final class Builder {
@@ -135,6 +219,11 @@ public final class QQBotConfig {
         private long reconnectMaxDelayMs = 60_000;
         private int reconnectSameErrorLimit = 5;
         private int eventThreads = 4;
+        private int eventQueueCapacity = 512;
+        private long decisionTimeoutMs = 2_000;
+        private boolean dedupeEnabled = false;
+        private int dedupeMaxEntries = 4_096;
+        private long dedupeTtlMs = 300_000;
 
         private Builder(String appId, String appSecret) {
             this.appId = Objects.requireNonNull(appId, "appId 不能为空");
@@ -219,6 +308,34 @@ public final class QQBotConfig {
 
         public Builder eventThreads(int eventThreads) {
             this.eventThreads = Math.max(1, eventThreads);
+            return this;
+        }
+
+        /** 单个事件分区通道的队列容量，默认 512；队列满时丢弃新事件并计数告警。 */
+        public Builder eventQueueCapacity(int eventQueueCapacity) {
+            this.eventQueueCapacity = Math.max(16, eventQueueCapacity);
+            return this;
+        }
+
+        /** 拦截器待决判定最长等待时间，默认 2000ms。 */
+        public Builder decisionTimeoutMs(long decisionTimeoutMs) {
+            this.decisionTimeoutMs = Math.max(0, decisionTimeoutMs);
+            return this;
+        }
+
+        /** 启用内置重复事件去重（网关 Resume 补发场景），默认关闭。 */
+        public Builder dedupeEnabled(boolean dedupeEnabled) {
+            this.dedupeEnabled = dedupeEnabled;
+            return this;
+        }
+
+        public Builder dedupeMaxEntries(int dedupeMaxEntries) {
+            this.dedupeMaxEntries = Math.max(64, dedupeMaxEntries);
+            return this;
+        }
+
+        public Builder dedupeTtlMs(long dedupeTtlMs) {
+            this.dedupeTtlMs = Math.max(1_000, dedupeTtlMs);
             return this;
         }
 
