@@ -110,7 +110,7 @@ public class QQBotClient implements AutoCloseable {
         gateway.start();
     }
 
-    /** 注册网关生命周期回调（1.2.0+）：连接成功、重连计划、不可恢复错误停连、关闭。 */
+    /** 注册网关生命周期回调（2.0+）：连接成功、重连计划、不可恢复错误停连、关闭。 */
     public QQBotClient onGatewayLifecycle(GatewayLifecycleListener listener) {
         gateway.addLifecycleListener(listener);
         return this;

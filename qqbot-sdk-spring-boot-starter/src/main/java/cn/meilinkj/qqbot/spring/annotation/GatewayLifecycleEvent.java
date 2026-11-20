@@ -1,7 +1,7 @@
 package cn.meilinkj.qqbot.spring.annotation;
 
 /**
- * 网关连接生命周期事件模型（1.2.0+），供 {@link QQBotLifecycle} 按参数类型分发，
+ * 网关连接生命周期事件模型（2.0+），供 {@link QQBotLifecycle} 按参数类型分发，
  * 与接口式 {@code GatewayLifecycleListener} 的四个回调一一对应。
  *
  * <p>回调在网关调度线程执行，方法应尽快返回；异常仅记录日志。</p>
