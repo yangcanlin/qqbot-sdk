@@ -46,6 +46,24 @@ class RequestSerializationTest {
     }
 
     @Test
+    void markdownCustomTemplateParams() {
+        MessageMarkdown markdown = new MessageMarkdown()
+                .setCustomTemplateId("TPL1")
+                .setParams(List.of(new MessageMarkdown.Param("title", List.of("标题")),
+                        new MessageMarkdown.Param("list", List.of("a", "b"))))
+                .setForceVerifyImageResource(true);
+        JsonNode json = JsonUtil.tree(JsonUtil.toJson(MessageRequest.markdown(markdown)));
+        JsonNode md = json.get("markdown");
+        assertEquals("TPL1", md.get("custom_template_id").asText());
+        assertTrue(md.get("force_verify_image_resource").asBoolean());
+        assertEquals("title", md.get("params").get(0).get("key").asText());
+        assertEquals("标题", md.get("params").get(0).get("values").get(0).asText());
+        assertEquals(2, md.get("params").get(1).get("values").size());
+        // 原生 content 与模板字段互斥，未设置时不序列化
+        assertFalse(md.has("content"));
+    }
+
+    @Test
     void cardMessage() {
         MessageCard card = MessageCard.tuwen("标题", "描述", "https://example.com", "https://example.com/a.png");
         JsonNode json = JsonUtil.tree(JsonUtil.toJson(MessageRequest.card(card)));

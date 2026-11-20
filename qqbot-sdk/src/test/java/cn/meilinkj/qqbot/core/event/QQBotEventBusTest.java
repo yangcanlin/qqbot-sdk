@@ -6,12 +6,14 @@ import cn.meilinkj.qqbot.core.event.friend.FriendDelEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupJoinRequestEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberAddEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberRemoveEvent;
+import cn.meilinkj.qqbot.core.event.guild.AudioOrLiveChannelMemberEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelCreateEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelDeleteEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelUpdateEvent;
 import cn.meilinkj.qqbot.core.event.guild.GuildCreateEvent;
 import cn.meilinkj.qqbot.core.event.guild.GuildDeleteEvent;
 import cn.meilinkj.qqbot.core.event.guild.GuildUpdateEvent;
+import cn.meilinkj.qqbot.core.event.guild.OpenForumEvent;
 import cn.meilinkj.qqbot.core.event.message.C2CMessageCreateEvent;
 import cn.meilinkj.qqbot.core.event.message.C2CMsgReceiveEvent;
 import cn.meilinkj.qqbot.core.event.message.C2CMsgRejectEvent;
@@ -270,5 +272,31 @@ class QQBotEventBusTest {
         assertEquals(Intents.GROUP_AND_C2C_EVENT, EventType.C2C_MSG_RECEIVE.getIntent());
         assertEquals(Intents.GUILD_MEMBERS, EventType.GUILD_MEMBER_ADD.getIntent());
         assertInstanceOf(GenericEvent.class, EventType.GUILD_MEMBER_ADD.create(JsonUtil.tree("{\"x\":1}")));
+    }
+
+    @Test
+    void openForumAndAudioLiveMemberEventsParseOfficialPayloads() {
+        // 官方 open_forum.html 对 7 个事件给出同一示例事件体，动作由 Payload 外层 t 区分
+        String forumPayload = "{\"guild_id\":\"123456789012345678\",\"channel_id\":\"100001\",\"author_id\":\"123456789012345678\"}";
+        for (EventType type : new EventType[]{
+                EventType.OPEN_FORUM_THREAD_CREATE, EventType.OPEN_FORUM_THREAD_UPDATE, EventType.OPEN_FORUM_THREAD_DELETE,
+                EventType.OPEN_FORUM_POST_CREATE, EventType.OPEN_FORUM_POST_DELETE,
+                EventType.OPEN_FORUM_REPLY_CREATE, EventType.OPEN_FORUM_REPLY_DELETE}) {
+            OpenForumEvent event = (OpenForumEvent) type.create(JsonUtil.tree(forumPayload));
+            assertEquals("123456789012345678", event.getGuildId(), type.name());
+            assertEquals("100001", event.getChannelId(), type.name());
+            assertEquals("123456789012345678", event.getAuthorId(), type.name());
+            // 官方「事件订阅 Intents」清单未公布 OPEN_FORUM_EVENT 位移值，不得凭空补位
+            assertNull(type.getIntent(), type.name());
+        }
+
+        AudioOrLiveChannelMemberEvent enter = (AudioOrLiveChannelMemberEvent)
+                EventType.AUDIO_OR_LIVE_CHANNEL_MEMBER_ENTER.create(JsonUtil.tree(
+                        "{\"guild_id\":\"123456789012345678\",\"channel_id\":\"100002\",\"channel_type\":2,\"user_id\":\"U1\"}"));
+        assertEquals(2, (int) enter.getChannelType());
+        assertEquals("U1", enter.getUserId());
+        assertNull(EventType.AUDIO_OR_LIVE_CHANNEL_MEMBER_ENTER.getIntent());
+        assertNull(EventType.AUDIO_OR_LIVE_CHANNEL_MEMBER_EXIT.getIntent());
+        assertInstanceOf(AudioOrLiveChannelMemberEvent.class, EventType.AUDIO_OR_LIVE_CHANNEL_MEMBER_EXIT.create(null));
     }
 }

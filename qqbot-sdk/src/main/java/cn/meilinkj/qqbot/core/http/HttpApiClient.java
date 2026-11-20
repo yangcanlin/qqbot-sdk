@@ -7,6 +7,7 @@ import cn.meilinkj.qqbot.core.exception.ApiException;
 import cn.meilinkj.qqbot.core.exception.QQBotException;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
 import okhttp3.MediaType;
+import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.RequestBody;
@@ -125,10 +126,71 @@ public class HttpApiClient {
         }
     }
 
+    /**
+     * 素材管理直传：以 prepare 声明的 content_type 作为请求头 PUT 图片二进制到预签名 URL（不带鉴权头）。
+     * 官方要求 Content-Type 与声明完全一致，否则 COS 返回 403；响应头 ETag 去掉引号即文件 MD5。
+     * 见 <a href="https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/material-management.html">素材管理</a>
+     *
+     * @return COS 返回的 ETag（已去掉引号）
+     */
+    public String putBinaryForEtag(String presignedUrl, byte[] data, String contentType) {
+        Request request = new Request.Builder()
+                .url(presignedUrl)
+                .put(RequestBody.create(data, MediaType.get(contentType)))
+                .build();
+        try (Response response = httpClient.newCall(request).execute()) {
+            if (!response.isSuccessful()) {
+                String respBody = response.body() == null ? "" : response.body().string();
+                throw new QQBotException("素材直传失败 http=" + response.code() + " body=" + respBody);
+            }
+            String etag = response.header("ETag");
+            if (etag == null || etag.isBlank()) {
+                throw new QQBotException("素材直传响应缺少 ETag 响应头");
+            }
+            return etag.replace("\"", "");
+        } catch (IOException e) {
+            throw new QQBotException("素材直传网络异常", e);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private <T> T execute(String method, String path, Object body, Class<T> responseType) {
-        String url = path.startsWith("http") ? path : config.getBaseUrl() + path;
         String jsonBody = body == null ? null : JsonUtil.toJson(body);
+        RequestBody requestBody = jsonBody == null
+                ? (method.equals("GET") || method.equals("DELETE") ? null : RequestBody.create(new byte[0], JSON))
+                : RequestBody.create(jsonBody, JSON);
+        return executeBody(method, path, requestBody, responseType);
+    }
+
+    /**
+     * multipart/form-data 提交（官方「发送子频道消息」支持，用于 file_image 直传图片文件）。
+     * 官方要求：字段类型为对象或数组时，需序列化为 JSON 字符串后作为表单字段传入。
+     *
+     * @param request       表单文本字段来源的对象，null 值字段自动忽略
+     * @param filePartName  文件字段名，如 file_image
+     * @param fileName      文件名
+     * @param fileData      文件二进制
+     */
+    public <T> T postForm(String path, Object request, String filePartName, String fileName,
+                          byte[] fileData, Class<T> responseType) {
+        MultipartBody.Builder form = new MultipartBody.Builder().setType(MultipartBody.FORM);
+        JsonNode node = request == null
+                ? JsonUtil.mapper().createObjectNode()
+                : JsonUtil.mapper().valueToTree(request);
+        node.fields().forEachRemaining(field -> form.addFormDataPart(field.getKey(),
+                field.getValue().isObject() || field.getValue().isArray()
+                        ? field.getValue().toString() : field.getValue().asText()));
+        if (filePartName != null) {
+            form.addFormDataPart(filePartName, fileName,
+                    RequestBody.create(fileData, MediaType.get("application/octet-stream")));
+        }
+        return executeBody("POST", path, form.build(), responseType);
+    }
+
+    private <T> T executeBody(String method, String path, RequestBody requestBody, Class<T> responseType) {
+        String url = path.startsWith("http") ? path : config.getBaseUrl() + path;
+        // multipart 由 OkHttp 自行生成带 boundary 的 Content-Type，不能再覆盖成 application/json
+        boolean multipart = requestBody instanceof MultipartBody;
         IOException lastIoError = null;
 
         for (int attempt = 0; attempt <= config.getMaxRetries(); attempt++) {
@@ -138,11 +200,10 @@ public class HttpApiClient {
             rateLimiter.acquire();
             Request.Builder builder = new Request.Builder()
                     .url(url)
-                    .header("Authorization", tokenManager.getAuthorization())
-                    .header("Content-Type", "application/json");
-            RequestBody requestBody = jsonBody == null
-                    ? (method.equals("GET") || method.equals("DELETE") ? null : RequestBody.create(new byte[0], JSON))
-                    : RequestBody.create(jsonBody, JSON);
+                    .header("Authorization", tokenManager.getAuthorization());
+            if (!multipart) {
+                builder.header("Content-Type", "application/json");
+            }
             builder.method(method, requestBody);
 
             try (Response response = httpClient.newCall(builder.build()).execute()) {

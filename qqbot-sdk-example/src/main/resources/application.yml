@@ -1,0 +1,42 @@
+# Spring Boot 示例（cn.meilinkj.qqbot.example.springboot.SpringBootEchoApplication）
+#
+# 两级结构：qqbot.shared.* 是全局默认，qqbot.bots.<实例名>.* 逐台覆盖，
+# 两级都没写的字段用 SDK 默认值（见 wiki「QQBotConfig 全参数」）。
+# 凭证一律走环境变量，不要写进本文件提交。
+qqbot:
+  # 应用就绪后把配置源挂到 QQBotManager：建实例并按各台 auto-start 连接
+  attach-at-startup: true
+  # 注解里写了 bots="名字" 但清单里没有这台机器人时：false 只告警，true 直接让启动失败
+  fail-on-unknown-bots: false
+
+  shared:
+    base-url: https://api.bot.qq.com
+    # 33554432 = GROUP_AND_C2C_EVENT（1<<25），群聊与单聊事件的必开权限位
+    intents: 33554432
+    # 事件总线的并发与缓冲，压测时优先调这两项
+    event-threads: 4
+    event-queue-capacity: 512
+    # 全局令牌桶：SDK 侧限速，官方频控是另一回事
+    requests-per-second: 20
+    # 业务错误与网络错误的指数退避重试次数，发消息这类非幂等接口建议调小
+    max-retries: 3
+    # 拦截器待决判定最长等待时间（毫秒）
+    decision-timeout-ms: 2000
+    # 平台重复推送同一事件时是否丢弃（默认关，确认业务能幂等再开）
+    dedupe-enabled: false
+
+  bots:
+    main:
+      app-id: ${QQBOT_MAIN_APP_ID}
+      app-secret: ${QQBOT_MAIN_APP_SECRET}
+      tags:
+        role: primary
+
+    # 备机：网关照连、生命周期回调照报，业务事件直接丢弃，主备互换只改 passive 一行
+    # backup:
+    #   app-id: ${QQBOT_BACKUP_APP_ID}
+    #   app-secret: ${QQBOT_BACKUP_APP_SECRET}
+    #   passive: true
+    #   auto-start: true
+    #   tags:
+    #     role: backup

@@ -11,12 +11,29 @@
 
   <artifactId>qqbot-sdk-example</artifactId>
   <name>QQ Bot SDK Example</name>
-  <description>QQ 机器人 Java SDK 最小可运行示例：群@消息与单聊消息回声机器人（环境变量注入凭证）。</description>
+  <description>QQ 机器人 Java SDK 分组示例：gettingstarted 快速上手、message 消息收发与流式、event 事件订阅、manage 群管理与菜单面板、gateway 生命周期与状态、multi 多机器人与插件、springboot 注解式集成；凭证一律走环境变量。</description>
 
   <dependencies>
     <dependency>
       <groupId>cn.meilinkj.qqbot</groupId>
       <artifactId>qqbot-sdk</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>cn.meilinkj.qqbot</groupId>
+      <artifactId>qqbot-sdk-spring-boot-starter</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter</artifactId>
+      <version>${spring-boot.version}</version>
+      <!-- 日志实现统一用下面的 slf4j-simple，避免出现两个 SLF4J provider；
+           需要 logging.level.* 等 Spring Boot 日志配置时去掉本排除项即可 -->
+      <exclusions>
+        <exclusion>
+          <groupId>org.springframework.boot</groupId>
+          <artifactId>spring-boot-starter-logging</artifactId>
+        </exclusion>
+      </exclusions>
     </dependency>
     <dependency>
       <groupId>org.slf4j</groupId>
@@ -32,7 +49,7 @@
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.2.0</version>
         <configuration>
-          <mainClass>cn.meilinkj.qqbot.example.EchoBotDemo</mainClass>
+          <mainClass>cn.meilinkj.qqbot.example.gettingstarted.HelloGroupBot</mainClass>
         </configuration>
       </plugin>
     </plugins>

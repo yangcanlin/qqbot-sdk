@@ -1,11 +1,82 @@
 # Changelog
 
-> 最后修改时间：2026-11-20 05:44:35
+> 最后修改时间：2026-11-21 04:25:00
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [1.2.0] - 2026-11-20
+## [2.0.0] - 未发布
+
+> **2.0.0 是全新基线，与 1.x 不兼容。** 构件形态、事件订阅入口与机器人实例模型全部重新设计，
+> 不提供兼容层，也不保留 1.x 的方法别名。1.x 工程升级需按下面「破坏性变更」逐条改写代码；
+> 已发布的 1.0.0 / 1.1.0 在 Maven Central 上原样保留，不受影响。
+> 下文 1.2.0 一节（未单独发布）的全部变更随 2.0.0 一起生效。
+
+### 破坏性变更（1.x → 2.0）
+
+- **构件合并**：`qqbot-sdk-core` 与 `qqbot-sdk-api` 合并为单一 `cn.meilinkj.qqbot:qqbot-sdk`，Java 包名不变
+  （`cn.meilinkj.qqbot.api.*` 与 `cn.meilinkj.qqbot.core.*` 打进同一个 jar）。依赖只写一个坐标即可。
+- **事件订阅入口**：1.x 挂在 client 上的 `onXxx(...)` 系列订阅方法全部移除，统一走事件总线 `client.bus()`
+  （`QQBotEventBus`）：`on(Class...)` 强类型订阅、`intercept(Class...)` 拦截器、`onRaw(String, ...)` 原始订阅、
+  `scope(pluginId)` 归属登记；返回 `QQBotHandle`，`cancel()` 单条注销。
+- **机器人实例模型**：新增 `cn.meilinkj.qqbot.runtime` 包，`QQBot` 为单台门面、`QQBotManager` 负责多台实例的
+  动态增删改与热更新；多机器人不再靠业务侧自己 `new QQBotClient` 并手工管理生命周期。
+- **事件基类**：`BotEvent` 新增 `bot()` / `botName()`，事件自带来源实例；处理器内回复统一写
+  `event.bot().client().group().replyText(...)`，多台机器人同时在线不会串凭证。
+- **Starter 注解改名**：`@QQBotEvent` → `@QQBotListener`；新增 `@QQBotInterceptor`（`failClosed` / `byConversation`）；
+  `@QQBotLifecycle` 的订阅参数改为密封接口 `GatewayLifecycleEvent` 的四个记录
+  （`Connected` / `Reconnecting` / `Fatal` / `Shutdown`）；三者统一支持 `bots = {"实例名"}` 定向与 `order` 排序。
+- **Starter 配置结构**：改为三级继承 `qqbot.shared` → `qqbot.bots.<name>` → SDK 默认值，并新增
+  `qqbot.bots.<name>.auto-start` / `passive` / `tags`。1.x 平铺在 `qqbot.*` 下的实例参数需下沉到 `qqbot.bots.<name>`；
+  新增 `qqbot.attach-at-startup`、`qqbot.fail-on-unknown-bots` 两个总开关。
+
+### 新增
+
+- core：事件总线内核 `QQBotEventBus`——同一分区（会话/频道）内严格串行、跨分区并行（`byConversation` 分区键），
+  拦截器链与 `Decision` 放行/短路、待决超时 `decisionTimeoutMs`，有界队列满时丢弃并计数告警
+  （**绝不阻塞 WebSocket 读线程**），内置 `eventId` 去重（`dedupeEnabled`，默认关闭），
+  `stats()` / `describe()` / `handles()` 输出运行期诊断。
+- plugin：`QQBotPlugin`（`id` / `order` / `bind(QQBotScope)`）与 `QQBotPluginRegistry`
+  （`register` / `enable` / `disable` / `unregister`），功能可在运行期装卸；
+  `QQBotScope` 记录订阅归属，插件卸载即摘干净它登记的全部处理器与拦截器。
+- runtime：`QQBotConfigSource` SPI 与 `InMemoryQQBotConfigSource`；`QQBotDefinition`（`autoStart` / `passive` / `tag`）、
+  `QQBotStatus`、`QQBotManagerListener` 与 `QQBotManager` 的 `add` / `update` / `remove` / `sync` / `attach` / `startAll` /
+  `stopAll` / `describe`，`sync` 返回 `Diff(added, updated, removed, unchanged)`；改配置即增删改实例，无需重启进程。
+- api：`MaterialApi`（`client.material()`）素材管理 4 端点——`prepare` / `putImage`（presigned 直传取 ETag）/
+  `complete` / `listImages` / `deleteImage`，另有三步编排 `uploadImage(fileName, bytes)` 与
+  Markdown 引图拼装 `markdownImage(...)`；`HttpApiClient` 相应新增 `putBinaryForEtag`。
+- api：`ChannelApi.sendImageFile(...)` 支持官方 `multipart/form-data` 直传 `file_image`（对象/数组字段按官方约定
+  序列化为 JSON 字符串表单字段），`HttpApiClient` 相应新增 `postForm`。
+- api：`MessageMarkdown` 补官方自定义模板参数 `params`（`Param(key, values)`）与 `force_verify_image_resource`。
+- api：`InlineContent` 内嵌格式工具——`atUser` / `atEveryone` / `cmdEnter` / `cmdInput` / `channel` / `emoji`，
+  只生成官方最新标签写法（旧协议 `<@userid>`、`@everyone` 已弃用），指令文本按官方 100 字符上限校验并 urlencode。
+- core：`EventType` 登记官方已给出事件体、但此前未建模的 9 个事件——`OPEN_FORUM_THREAD_CREATE/UPDATE/DELETE`、
+  `OPEN_FORUM_POST_CREATE/DELETE`、`OPEN_FORUM_REPLY_CREATE/DELETE` 对应 `OpenForumEvent`，
+  `AUDIO_OR_LIVE_CHANNEL_MEMBER_ENTER/EXIT` 对应 `AudioOrLiveChannelMemberEvent`。
+  官方「事件订阅 Intents」清单未公布这两类的位移值，故 `getIntent()` 返回 `null`，不凭空补位，
+  需要时按平台授予的掩码用 `QQBotConfig.builder(...).intents(long)` 订阅。
+- starter：注解式订阅按 Bean 扫描装配为同名插件（`id` = Bean 名），可 `bot.plugins().disable("beanName")` 运行期停用；
+  AOP 代理（JDK 与 CGLIB）方法均可解析；`qqbot.fail-on-unknown-bots=true` 时声明了不存在的实例名直接启动失败，
+  默认关闭并在首次全量同步后打 WARN。
+- example：改为 2.0 多实例 + 插件示例（主力 + 备机 `passive`、黑名单先于回声的 `order` 演示）。
+- 测试：新增事件内核行为大套件 `QQBotEventKernelTest`、`QQBotPluginRegistryTest`、`QQBotManagerTest`、
+  `MaterialApiTest`、`ChannelApiTest`、`InlineContentTest`，starter 订阅注册器与多实例配置用例同步补齐；
+  全量 `mvn clean test` **208 项**通过（qqbot-sdk 183 + spring-boot-starter 25）。
+
+### 修复
+
+- core：`QQBotEventBus.dispatch` 对反序列化失败与用户分区键提取异常兜底，异常不再沿 WebSocket 读线程上抛打死事件入口。
+- core：事件总线停机排空——`Lane` 增加在跑任务计数，`shutdown()` 等到「队列空且无在跑」为止，
+  不再漏等最后一条正在执行的事件；排空超时后的残余任务丢弃并计数告警。
+- core：网关引入连接代际（connectGeneration）隔离陈旧 socket 回调，`stop()` 后立即 `start()` 不会再走出两条并存连接；
+  心跳任务句柄可取消，旧连接的 closed/heartbeat 不再干扰新一轮重连状态机。
+- core：`EventTargets.minimize` 不再剔除父类订阅——同时声明 `{GuildEvent, GuildCreateEvent}` 时
+  `GuildUpdateEvent` 等兄弟子类事件此前会漏分发。
+- runtime：`QQBotManager` 增加关闭标志与旧配置源退订，装配失败（监听器抛异常）只跳过该台 `start()`
+  并打 ERROR，实例保持注册可手工启动；`QQBot.start()` 异常后不再永久卡在 CONNECTING 态。
+- starter：两个自动装配 Bean 补 `@ConditionalOnMissingBean`；无关 prototype Bean 不再因订阅扫描被强制实例化校验而炸掉启动。
+
+## [1.2.0] - 未发布（变更全部并入 2.0.0）
 
 ### 新增
 

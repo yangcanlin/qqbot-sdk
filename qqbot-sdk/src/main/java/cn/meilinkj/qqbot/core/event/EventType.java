@@ -10,12 +10,14 @@ import cn.meilinkj.qqbot.core.event.group.GroupMemberAddEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberRemoveEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMsgReceiveEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMsgRejectEvent;
+import cn.meilinkj.qqbot.core.event.guild.AudioOrLiveChannelMemberEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelCreateEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelDeleteEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelUpdateEvent;
 import cn.meilinkj.qqbot.core.event.guild.GuildCreateEvent;
 import cn.meilinkj.qqbot.core.event.guild.GuildDeleteEvent;
 import cn.meilinkj.qqbot.core.event.guild.GuildUpdateEvent;
+import cn.meilinkj.qqbot.core.event.guild.OpenForumEvent;
 import cn.meilinkj.qqbot.core.event.interaction.InteractionCreateEvent;
 import cn.meilinkj.qqbot.core.event.lifecycle.ReadyEvent;
 import cn.meilinkj.qqbot.core.event.lifecycle.ResumedEvent;
@@ -43,7 +45,9 @@ import java.util.function.Function;
  * <a href="https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/interface-framework/event-emit.html#事件订阅intents">事件订阅 Intents</a>。
  * 未强类型映射的事件以 {@link GenericEvent} 分发，原始数据可通过 getRaw() 获取。
  * 保留 generic() 的分组（GUILD_MEMBER_*、MESSAGE_REACTION_*、FORUM_*、AUDIO_*）在官方 api-v2 文档中
- * 只出现在「事件订阅 Intents」清单里，没有事件页、没有事件体字段规格，因此不凭空建模。
+ * 只出现在「事件订阅 Intents」清单里，没有事件体字段规格，因此不凭空建模。
+ * OPEN_FORUM_* 与 AUDIO_OR_LIVE_CHANNEL_MEMBER_* 官方给出了示例事件体，已强类型建模，但其 intents 位移值
+ * 未出现在官方清单中，故 {@link #getIntent()} 返回 null，订阅方需按平台授予的掩码原始值配置 intents。
  */
 public enum EventType {
 
@@ -106,6 +110,19 @@ public enum EventType {
     AUDIO_ON_MIC(Intents.AUDIO_ACTION, generic()),
     AUDIO_OFF_MIC(Intents.AUDIO_ACTION, generic()),
 
+    /** 开放论坛主题/帖子/回复事件：官方事件页有字段规格但未公开 OPEN_FORUM_EVENT 的位移值，故 intent 为 null，需以原始掩码订阅。 */
+    OPEN_FORUM_THREAD_CREATE(null, typed(OpenForumEvent.class)),
+    OPEN_FORUM_THREAD_UPDATE(null, typed(OpenForumEvent.class)),
+    OPEN_FORUM_THREAD_DELETE(null, typed(OpenForumEvent.class)),
+    OPEN_FORUM_POST_CREATE(null, typed(OpenForumEvent.class)),
+    OPEN_FORUM_POST_DELETE(null, typed(OpenForumEvent.class)),
+    OPEN_FORUM_REPLY_CREATE(null, typed(OpenForumEvent.class)),
+    OPEN_FORUM_REPLY_DELETE(null, typed(OpenForumEvent.class)),
+
+    /** 音视频/直播子频道成员进出：官方未公布对应 intents 位，故 intent 为 null，需以原始掩码订阅。 */
+    AUDIO_OR_LIVE_CHANNEL_MEMBER_ENTER(null, typed(AudioOrLiveChannelMemberEvent.class)),
+    AUDIO_OR_LIVE_CHANNEL_MEMBER_EXIT(null, typed(AudioOrLiveChannelMemberEvent.class)),
+
     AT_MESSAGE_CREATE(Intents.PUBLIC_GUILD_MESSAGES, channelMessage()),
     PUBLIC_MESSAGE_DELETE(Intents.PUBLIC_GUILD_MESSAGES, typed(MessageDeleteEvent.class));
 
@@ -125,7 +142,7 @@ public enum EventType {
         this.factory = factory;
     }
 
-    /** 该事件所属的 intent；READY/RESUMED 为网关生命周期事件，返回 null。 */
+    /** 该事件所属的 intent；READY/RESUMED 等生命周期事件，以及官方未公布位移值的 OPEN_FORUM_* / AUDIO_OR_LIVE_CHANNEL_MEMBER_* 返回 null。 */
     public Intents getIntent() {
         return intent;
     }

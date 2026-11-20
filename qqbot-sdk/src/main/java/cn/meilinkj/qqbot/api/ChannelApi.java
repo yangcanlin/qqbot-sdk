@@ -49,6 +49,26 @@ public class ChannelApi {
         return http.postAsync("/channels/" + channelId + "/messages", request, Message.class);
     }
 
+    /**
+     * 官方：POST /channels/{channel_id}/messages 的 multipart/form-data 形态，用专有参数 {@code file_image} 直传图片文件。
+     * 官方要求 content、embed、ark、image/file_image、markdown 至少有一个字段，否则无法下发消息；
+     * {@code request} 中的对象/数组字段（如 ark、markdown、message_reference）会按官方约定序列化为 JSON 字符串表单字段。
+     *
+     * @param request 可为 null，表示只发图片文件
+     */
+    public Message sendImageFile(String channelId, String fileName, byte[] imageData, ChannelMessageRequest request) {
+        Objects.requireNonNull(channelId, "channelId 不能为空");
+        Objects.requireNonNull(fileName, "fileName 不能为空");
+        Objects.requireNonNull(imageData, "imageData 不能为空");
+        return http.postForm("/channels/" + channelId + "/messages", request, "file_image", fileName, imageData, Message.class);
+    }
+
+    /** 官方：POST /channels/{channel_id}/messages（multipart 直传图片文件）异步版。 */
+    public CompletableFuture<Message> sendImageFileAsync(String channelId, String fileName, byte[] imageData,
+                                                         ChannelMessageRequest request) {
+        return CompletableFuture.supplyAsync(() -> sendImageFile(channelId, fileName, imageData, request));
+    }
+
     /** 官方：DELETE /channels/{channel_id}/messages/{message_id}?hidetip=（撤回频道消息，私域机器人）；hideTip=true 隐藏撤回提示小灰条。 */
     public void recall(String channelId, String messageId, boolean hideTip) {
         Objects.requireNonNull(channelId, "channelId 不能为空");

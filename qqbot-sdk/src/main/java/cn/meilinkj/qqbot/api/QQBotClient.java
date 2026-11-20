@@ -60,6 +60,7 @@ public class QQBotClient implements AutoCloseable {
     private final ChannelAudioApi channelAudioApi;
     private final ThreadApi threadApi;
     private final ApiPermissionApi apiPermissionApi;
+    private final MaterialApi materialApi;
 
     public QQBotClient(QQBotConfig config) {
         this(config, config.getAppId());
@@ -101,6 +102,7 @@ public class QQBotClient implements AutoCloseable {
         this.channelAudioApi = new ChannelAudioApi(http);
         this.threadApi = new ThreadApi(http);
         this.apiPermissionApi = new ApiPermissionApi(http);
+        this.materialApi = new MaterialApi(http);
     }
 
     /** 启动 WebSocket 网关（自动鉴权、心跳、断线重连、会话恢复）。 */
@@ -222,6 +224,11 @@ public class QQBotClient implements AutoCloseable {
     /** 官方：频道管理/接口授权管理 2 个接口（获取频道可用权限列表、发送授权链接，默认每频道每天 3 条，最终需频道管理员确认）。 */
     public ApiPermissionApi apiPermission() {
         return apiPermissionApi;
+    }
+
+    /** 官方：消息收发/素材管理 4 个接口（prepare/直传 presigned_url 取 ETag/complete 换 qqbot-media:// 引用，查询与删除释放 100 张配额）。 */
+    public MaterialApi material() {
+        return materialApi;
     }
 
     public GatewayClient gateway() {

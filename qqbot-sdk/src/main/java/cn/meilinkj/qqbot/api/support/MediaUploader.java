@@ -98,11 +98,11 @@ public final class MediaUploader {
                 : uploadChunked(http, basePath, fileType, fileName, data);
     }
 
-    static String md5Hex(byte[] data) {
+    public static String md5Hex(byte[] data) {
         return digestHex("MD5", data);
     }
 
-    static String sha1Hex(byte[] data) {
+    public static String sha1Hex(byte[] data) {
         return digestHex("SHA-1", data);
     }
 
