@@ -129,7 +129,13 @@ public final class QQBot implements AutoCloseable {
             return this;
         }
         status.set(QQBotStatus.CONNECTING);
-        client.start();
+        try {
+            client.start();
+        } catch (RuntimeException | Error e) {
+            // 状态留在 CONNECTING 会让后续 start() 被"已在运行"挡掉，机器永远起不来
+            status.set(QQBotStatus.STOPPED);
+            throw e;
+        }
         log.info("机器人 {} 启动中（appId={}，备机={}）", name(), definition.config().getAppId(), isPassive());
         return this;
     }

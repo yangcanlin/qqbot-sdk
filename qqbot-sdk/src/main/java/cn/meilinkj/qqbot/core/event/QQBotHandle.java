@@ -35,7 +35,7 @@ public final class QQBotHandle {
         return subscription.order();
     }
 
-    /** 订阅的事件类型（父子重叠已在登记时合并）。 */
+    /** 订阅的事件类型（登记顺序保留，重复类型已去重）。 */
     public String eventTypes() {
         return subscription.describeTargets();
     }

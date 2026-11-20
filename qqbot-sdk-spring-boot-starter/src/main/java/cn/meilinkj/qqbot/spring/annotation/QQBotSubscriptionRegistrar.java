@@ -15,6 +15,7 @@ import cn.meilinkj.qqbot.runtime.QQBotManager;
 import cn.meilinkj.qqbot.runtime.QQBotManagerListener;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.config.BeanDefinition;
@@ -33,10 +34,14 @@ import org.springframework.util.ReflectionUtils;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 注解与接口式订阅的装配器（2.0+）：把容器里的 Bean 变成插件装到匹配的机器人实例上。
@@ -65,6 +70,8 @@ public class QQBotSubscriptionRegistrar implements SmartInitializingSingleton, A
 
     private final ObjectProvider<QQBotManager> managerProvider;
     private ApplicationContext applicationContext;
+    /** 扫描到的订阅清单，配置源挂载后用它核对 {@code bots} 实例名。 */
+    private volatile List<BeanSubscription> subscriptions = List.of();
 
     public QQBotSubscriptionRegistrar(ObjectProvider<QQBotManager> managerProvider) {
         this.managerProvider = managerProvider;
@@ -83,41 +90,94 @@ public class QQBotSubscriptionRegistrar implements SmartInitializingSingleton, A
         }
         ConfigurableListableBeanFactory beanFactory =
                 (ConfigurableListableBeanFactory) applicationContext.getAutowireCapableBeanFactory();
-        List<BeanSubscription> subscriptions = scan(beanFactory);
-        if (subscriptions.isEmpty()) {
+        List<BeanSubscription> found = scan(beanFactory);
+        if (found.isEmpty()) {
             return;
         }
-        manager.bots().forEach(bot -> apply(bot, subscriptions));
+        this.subscriptions = List.copyOf(found);
+        manager.bots().forEach(bot -> apply(bot, found));
         manager.addListener(new QQBotManagerListener() {
             @Override
             public void onBotAdded(QQBot bot) {
-                apply(bot, subscriptions);
+                apply(bot, found);
             }
         });
         log.info("QQBot 订阅装配完成：{} 个 Bean、{} 处订阅，当前 {} 台实例（后续新增实例自动补装）",
-                subscriptions.size(), subscriptions.stream().mapToInt(BeanSubscription::count).sum(),
+                found.size(), found.stream().mapToInt(BeanSubscription::count).sum(),
                 manager.bots().size());
+    }
+
+    /**
+     * 校验注解里显式写明的 {@code bots} 实例名（配置源挂载完成后调用一次）。
+     *
+     * <p>装配发生在实例创建之前，运行期又允许动态新增实例，所以不能在扫描阶段判定"这个名字不存在"
+     * 就报错——那会把合法的"先写订阅、后加实例"一起误伤。这里等到实例清单确定之后再核对：
+     * 写了却谁都不匹配的名字，多半是拼错，静默放过等于这条订阅根本不存在。</p>
+     *
+     * @param knownNames    当前已知实例名（已挂载的实例 ∪ 配置源里的定义名）
+     * @param failOnUnknown true 时未命中直接抛异常阻断启动，默认只告警
+     */
+    public void validateDeclaredBots(Collection<String> knownNames, boolean failOnUnknown) {
+        Set<String> known = new LinkedHashSet<>(knownNames);
+        Map<String, Set<String>> unknownByBean = new LinkedHashMap<>();
+        for (BeanSubscription subscription : subscriptions) {
+            Set<String> declared = subscription.declaredBots();
+            declared.stream().filter(name -> !known.contains(name))
+                    .forEach(name -> unknownByBean.computeIfAbsent(subscription.beanName,
+                            k -> new LinkedHashSet<>()).add(name));
+        }
+        if (unknownByBean.isEmpty()) {
+            return;
+        }
+        String detail = unknownByBean.entrySet().stream()
+                .map(e -> e.getKey() + " 写了 bots=\"" + String.join(",", e.getValue()) + "\"")
+                .collect(Collectors.joining("；"));
+        String message = "订阅声明的机器人实例不存在：" + detail + "（当前已知实例："
+                + (known.isEmpty() ? "无" : String.join(",", known)) + "）";
+        if (failOnUnknown) {
+            throw new IllegalStateException(message + "，qqbot.fail-on-unknown-bots=true");
+        }
+        log.warn("{}：该订阅不会收到任何事件，请检查实例名或改为不写 bots", message);
     }
 
     // ---------------------------------------------------------------- 扫描
 
     private List<BeanSubscription> scan(ConfigurableListableBeanFactory beanFactory) {
-        List<String> beanNames = new ArrayList<>(List.of(beanFactory.getBeanDefinitionNames()));
-        beanNames.sort(Comparator.comparingInt(name -> orderOf(beanFactory.getType(name))));
-        List<BeanSubscription> result = new ArrayList<>();
-        for (String beanName : beanNames) {
+        Map<String, Class<?>> targetTypes = new LinkedHashMap<>();
+        for (String beanName : beanFactory.getBeanDefinitionNames()) {
             Class<?> type = beanFactory.getType(beanName);
             if (type == null || type == QQBotSubscriptionRegistrar.class) {
                 continue;
             }
-            Class<?> userType = ClassUtils.getUserClass(type);
-            checkSingleton(beanFactory, beanName);
-            BeanSubscription subscription = inspectBean(beanName, userType);
+            targetTypes.put(beanName, targetClassOf(beanFactory, beanName, type));
+        }
+        List<String> ordered = new ArrayList<>(targetTypes.keySet());
+        ordered.sort(Comparator.comparingInt(name -> orderOf(targetTypes.get(name))));
+        List<BeanSubscription> result = new ArrayList<>();
+        for (String beanName : ordered) {
+            BeanSubscription subscription = inspectBean(beanName, targetTypes.get(beanName));
             if (subscription != null) {
+                // 只校验真正带订阅的 Bean：无关的 prototype Bean 不应该因为装了 starter 就阻断启动
+                checkSingleton(beanFactory, beanName);
                 result.add(subscription);
             }
         }
         return result;
+    }
+
+    /**
+     * 取 Bean 背后真正写注解的类：JDK 动态代理把方法暴露成接口方法，注解留在实现类上，
+     * 只看代理类或只剥 CGLIB 都会让这些订阅静默不装配。
+     */
+    private static Class<?> targetClassOf(ConfigurableListableBeanFactory beanFactory,
+                                          String beanName, Class<?> type) {
+        if (beanFactory.containsSingleton(beanName)) {
+            Class<?> ultimate = AopProxyUtils.ultimateTargetClass(beanFactory.getSingleton(beanName));
+            if (ultimate != null) {
+                return ultimate;
+            }
+        }
+        return ClassUtils.getUserClass(type);
     }
 
     private BeanSubscription inspectBean(String beanName, Class<?> userType) {
@@ -287,8 +347,25 @@ public class QQBotSubscriptionRegistrar implements SmartInitializingSingleton, A
 
     private Object call(String beanName, Method method, Object... args) {
         Object bean = applicationContext.getBean(beanName);
-        ReflectionUtils.makeAccessible(method);
-        return ReflectionUtils.invokeMethod(method, bean, args);
+        Method invocable = invocableMethod(bean, method);
+        ReflectionUtils.makeAccessible(invocable);
+        return ReflectionUtils.invokeMethod(invocable, bean, args);
+    }
+
+    /**
+     * 被 JDK 代理包住的 Bean 只能接受接口方法：注解留在实现类上，扫描时按实现类解析没问题，
+     * 但直接拿实现类的方法去 invoke 代理会抛 {@code IllegalArgumentException}，
+     * 于是这条订阅在运行期悄悄失效。所以按方法名与参数在代理类上重新解析一次。
+     */
+    private static Method invocableMethod(Object bean, Method declared) {
+        if (declared.getDeclaringClass().isInstance(bean)) {
+            return declared;
+        }
+        try {
+            return bean.getClass().getMethod(declared.getName(), declared.getParameterTypes());
+        } catch (NoSuchMethodException e) {
+            return declared;
+        }
     }
 
     /** 生成一个生命周期方法调用器：参数按签名决定是否带上来源实例。 */
@@ -493,13 +570,25 @@ public class QQBotSubscriptionRegistrar implements SmartInitializingSingleton, A
                 bot.plugins().register(context.getBean(beanName, QQBotPlugin.class));
                 return;
             }
-            if (!listeners.isEmpty() || !interceptors.isEmpty()) {
+            // 一条都不匹配这台实例时连插件都不装：describe() 里出现 handles=0 的插件只会误导排查
+            boolean hasRegistration = listeners.stream().anyMatch(e -> e.matches(bot.name()))
+                    || interceptors.stream().anyMatch(e -> e.matches(bot.name()));
+            if (hasRegistration) {
                 bot.plugins().register(new AnnotatedPlugin(bot.name()));
             }
             List<LifecycleEntry> matched = lifecycles.stream().filter(entry -> entry.matches(bot.name())).toList();
             if (!matched.isEmpty()) {
                 bot.client().onGatewayLifecycle(new LifecycleAdapter(bot, matched));
             }
+        }
+
+        /** 注解里显式写明的实例名（{@code bots = "..."}），用于校验有没有写错名字。 */
+        Set<String> declaredBots() {
+            Set<String> names = new LinkedHashSet<>();
+            listeners.forEach(e -> names.addAll(e.bots()));
+            interceptors.forEach(e -> names.addAll(e.bots()));
+            lifecycles.forEach(e -> names.addAll(e.bots()));
+            return names;
         }
 
         /** 把本 Bean 的注解登记合成一个插件，因此可以按 Bean 名整体停用与卸载。 */

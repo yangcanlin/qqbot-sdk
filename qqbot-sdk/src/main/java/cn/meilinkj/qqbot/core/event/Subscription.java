@@ -23,7 +23,7 @@ abstract class Subscription<E extends BotEvent> {
         this.id = id;
         this.owner = owner;
         this.order = order;
-        this.targets = EventTargets.minimize(targets);
+        this.targets = EventTargets.normalize(targets);
         this.partitionKey = partitionKey;
     }
 

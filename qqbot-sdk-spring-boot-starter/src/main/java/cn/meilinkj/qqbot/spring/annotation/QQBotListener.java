@@ -12,7 +12,7 @@ import java.lang.annotation.Target;
  * 注解式订阅事件（2.0+）。
  *
  * <p>方法签名限两种：一个事件参数，或"事件 + {@code EventContext}"两个参数。
- * 事件类型为空时按参数类型推断，也可显式列多个类型（父子重叠只会执行一次）。</p>
+ * 事件类型为空时按参数类型推断，也可显式列多个类型（一条事件对同一个方法只回调一次）。</p>
  *
  * <pre>{@code
  * @Component
@@ -41,7 +41,7 @@ public @interface QQBotListener {
     /** 订阅的事件类型；为空则取方法参数类型。 */
     Class<? extends BotEvent>[] value() default {};
 
-    /** 归属的机器人实例名；为空表示所有实例。实例名不存在时启动报错。 */
+    /** 归属的机器人实例名；为空表示所有实例。名字谁都不匹配时挂载后告警，可用 qqbot.fail-on-unknown-bots 升级为启动失败。 */
     String[] bots() default {};
 
     /** 执行顺序，数字小的先执行；不填则继承 Bean 的 {@code @Order}。 */

@@ -13,6 +13,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -31,7 +32,12 @@ import java.util.function.Function;
  * 满了丢弃新事件并计数告警，绝不阻塞网关读线程。</p>
  *
  * <p>异常隔离：单个处理器或拦截器抛出的任何异常（含 {@code Error}）只影响自己，
- * 同事件的其他处理器继续执行；拦截器异常默认放行，可用 {@code failClosed(true)} 改为拦下。</p>
+ * 同事件的其他处理器继续执行；拦截器异常默认放行，可用 {@code failClosed(true)} 改为拦下。
+ * 事件构造与分区键提取发生在网关读线程上，这里的异常一律计入丢弃并限频告警，
+ * 不会沿读线程上抛拖垮连接。</p>
+ *
+ * <p>停机：{@link #shutdown()} 先关闸不再接收新事件，再等在队事件跑完；
+ * 超时仍未执行的计入丢弃并告警，不会静默消失。</p>
  */
 public final class QQBotEventBus implements AutoCloseable {
 
@@ -40,6 +46,8 @@ public final class QQBotEventBus implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(QQBotEventBus.class);
     private static final long DROP_WARN_INTERVAL_MS = 30_000;
+    /** 停机后等在队事件跑完的最长时间，超时部分计入丢弃并告警。 */
+    private static final long SHUTDOWN_DRAIN_TIMEOUT_MS = 3_000;
 
     private final List<InterceptorSubscription<? extends BotEvent>> interceptors = new CopyOnWriteArrayList<>();
     private final List<Subscription<? extends BotEvent>> handlers = new CopyOnWriteArrayList<>();
@@ -49,6 +57,10 @@ public final class QQBotEventBus implements AutoCloseable {
     private final long decisionTimeoutMs;
     private final AtomicLong idSeq = new AtomicLong();
     private final AtomicLong roundRobin = new AtomicLong();
+    /** 登记与撤销在这把锁上串行，保证按 order 插入的位置稳定；分发不加锁。 */
+    private final Object registrationLock = new Object();
+    /** 分发入口异常（事件构造、分区键提取）告警限频，避免平台字段变更时刷屏。 */
+    private final AtomicLong lastDispatchWarnAt = new AtomicLong();
 
     private final AtomicLong submitted = new AtomicLong();
     private final AtomicLong blocked = new AtomicLong();
@@ -56,7 +68,6 @@ public final class QQBotEventBus implements AutoCloseable {
     private final AtomicLong passiveDropped = new AtomicLong();
     private final AtomicLong pendingTimeouts = new AtomicLong();
     private final AtomicLong deferredDropped = new AtomicLong();
-    private final AtomicLong lastDropWarnAt = new AtomicLong();
 
     private volatile QQBot bot;
     private volatile boolean passive;
@@ -73,10 +84,10 @@ public final class QQBotEventBus implements AutoCloseable {
         this.lanes = new Lane[laneCount];
         for (int i = 0; i < laneCount; i++) {
             lanes[i] = new Lane(String.format(Locale.ROOT, "qqbot-event-%s-%d", name, i),
-                    capacity, dropped, lastDropWarnAt);
+                    capacity, dropped);
         }
         this.deferredLane = new Lane(String.format(Locale.ROOT, "qqbot-deferred-%s", name),
-                capacity, deferredDropped, lastDropWarnAt);
+                capacity, deferredDropped);
         this.dedupe = new QQBotDedupe(config.isDedupeEnabled(), config.getDedupeMaxEntries(), config.getDedupeTtlMs());
         registerInterceptor(new InterceptorSubscription<>(nextId("D"), "dedupe", QQBotDedupe.ORDER,
                 new Class<?>[]{BotEvent.class}, null, dedupe, false));
@@ -89,7 +100,7 @@ public final class QQBotEventBus implements AutoCloseable {
         return new QQBotListenerBuilder<>(this, GLOBAL_OWNER, new Class<?>[]{type}, 0);
     }
 
-    /** 一条登记订阅多个事件类型（父子重叠会自动合并，不会重复执行）。 */
+    /** 一条登记订阅多个事件类型（重复类型自动去重；一条事件对一次登记最多命中一次）。 */
     @SafeVarargs
     public final QQBotListenerBuilder<BotEvent> on(Class<? extends BotEvent>... types) {
         return new QQBotListenerBuilder<>(this, GLOBAL_OWNER, types, 0);
@@ -167,12 +178,26 @@ public final class QQBotEventBus implements AutoCloseable {
 
     /** 分发与队列计数快照。 */
     public Stats stats() {
-        int queued = 0;
+        return new Stats(submitted.get(), blocked.get(), dropped.get(), passiveDropped.get(),
+                pendingTimeouts.get(), deferredDropped.get(), queuedTasks());
+    }
+
+    /** 全部通道（含善后通道）当前在队任务数（不含正在执行的那条）。 */
+    private int queuedTasks() {
+        int queued = deferredLane.size();
         for (Lane lane : lanes) {
             queued += lane.size();
         }
-        return new Stats(submitted.get(), blocked.get(), dropped.get(), passiveDropped.get(),
-                pendingTimeouts.get(), deferredDropped.get(), queued);
+        return queued;
+    }
+
+    /** 停机排空用：在队任务 + 各通道正在执行的任务。 */
+    private int pendingTasks() {
+        int pending = deferredLane.pending();
+        for (Lane lane : lanes) {
+            pending += lane.pending();
+        }
+        return pending;
     }
 
     /** 多行文本快照，启动日志与排查用。 */
@@ -196,13 +221,17 @@ public final class QQBotEventBus implements AutoCloseable {
     }
 
     QQBotHandle registerHandler(Subscription<? extends BotEvent> subscription) {
-        insertSorted(handlers, subscription);
+        synchronized (registrationLock) {
+            insertSorted(handlers, subscription);
+        }
         log.debug("登记处理器 {}", subscription.id());
         return new QQBotHandle(this, subscription);
     }
 
     QQBotHandle registerInterceptor(InterceptorSubscription<? extends BotEvent> subscription) {
-        insertSorted(interceptors, subscription);
+        synchronized (registrationLock) {
+            insertSorted(interceptors, subscription);
+        }
         log.debug("登记拦截器 {}", subscription.id());
         return new QQBotHandle(this, subscription);
     }
@@ -212,14 +241,18 @@ public final class QQBotEventBus implements AutoCloseable {
             return;
         }
         subscription.registered = false;
-        interceptors.remove(subscription);
-        handlers.remove(subscription);
+        synchronized (registrationLock) {
+            interceptors.remove(subscription);
+            handlers.remove(subscription);
+        }
     }
 
     /** 撤销某个插件的全部登记（拦截器与处理器一起走）。 */
     void unsubscribeAll(String owner) {
-        interceptors.stream().filter(s -> s.owner().equals(owner)).forEach(this::unsubscribe);
-        handlers.stream().filter(s -> s.owner().equals(owner)).forEach(this::unsubscribe);
+        synchronized (registrationLock) {
+            interceptors.stream().filter(s -> s.owner().equals(owner)).forEach(this::unsubscribe);
+            handlers.stream().filter(s -> s.owner().equals(owner)).forEach(this::unsubscribe);
+        }
     }
 
     String nextId(String kind) {
@@ -268,16 +301,17 @@ public final class QQBotEventBus implements AutoCloseable {
         }
     }
 
-    /** 分发网关 Dispatch（op=0）事件。 */
+    /** 分发网关 Dispatch（op=0）事件。本方法在网关读线程上执行，任何异常都必须在这里止住。 */
     public void dispatch(Payload payload) {
         String name = payload.getT();
-        EventType type = EventType.fromName(name);
         BotEvent event;
-        if (type != null) {
-            event = type.create(payload.getD());
-        } else {
-            log.debug("未建模事件 {}，以 GenericEvent 分发", name);
-            event = new GenericEvent();
+        try {
+            EventType type = EventType.fromName(name);
+            event = type != null ? type.create(payload.getD()) : generic(name);
+        } catch (Throwable t) {
+            dropped.incrementAndGet();
+            warnDispatchFailure("事件构造失败", name, t);
+            return;
         }
         event.setEventId(payload.getId());
         event.setSeq(payload.getS());
@@ -287,9 +321,18 @@ public final class QQBotEventBus implements AutoCloseable {
         dispatch(event);
     }
 
+    private static GenericEvent generic(String name) {
+        log.debug("未建模事件 {}，以 GenericEvent 分发", name);
+        return new GenericEvent();
+    }
+
     /** 直接分发一个已构造好的事件（测试与自建事件用）。 */
     public void dispatch(BotEvent event) {
-        if (!running || event == null) {
+        if (event == null) {
+            return;
+        }
+        if (!running) {
+            dropped.incrementAndGet();
             return;
         }
         if (event.bot() == null) {
@@ -301,7 +344,24 @@ public final class QQBotEventBus implements AutoCloseable {
             log.debug("备机丢弃事件 {}", event.getEventType());
             return;
         }
-        lanes[laneFor(event)].submit(() -> runChain(event));
+        int lane;
+        try {
+            lane = laneFor(event);
+        } catch (Throwable t) {
+            dropped.incrementAndGet();
+            warnDispatchFailure("分区键提取失败", event.getEventType(), t);
+            return;
+        }
+        lanes[lane].submit(() -> runChain(event));
+    }
+
+    private void warnDispatchFailure(String what, String eventName, Throwable cause) {
+        long now = System.currentTimeMillis();
+        long last = lastDispatchWarnAt.get();
+        if (now - last >= DROP_WARN_INTERVAL_MS && lastDispatchWarnAt.compareAndSet(last, now)) {
+            log.error("{}，事件已丢弃 event={}（{} 秒内同类异常只报一次）", what, eventName,
+                    DROP_WARN_INTERVAL_MS / 1000, cause);
+        }
     }
 
     private int laneFor(BotEvent event) {
@@ -312,7 +372,7 @@ public final class QQBotEventBus implements AutoCloseable {
                 return Math.floorMod(key.hashCode(), lanes.length);
             }
         }
-        return (int) (roundRobin.getAndIncrement() % lanes.length);
+        return Math.floorMod(roundRobin.getAndIncrement(), lanes.length);
     }
 
     /** 取匹配本事件、且声明了分区键的第一条登记（按顺序），决定本事件落到哪个通道。 */
@@ -402,7 +462,7 @@ public final class QQBotEventBus implements AutoCloseable {
         return decision;
     }
 
-    /** 关闭全部通道线程。 */
+    /** 停止接收新事件，等在队事件跑完；超过 {@value #SHUTDOWN_DRAIN_TIMEOUT_MS} 毫秒没跑完的计入丢弃。 */
     public void shutdown() {
         if (!running) {
             return;
@@ -412,6 +472,25 @@ public final class QQBotEventBus implements AutoCloseable {
             lane.stop();
         }
         deferredLane.stop();
+        long deadline = System.currentTimeMillis() + SHUTDOWN_DRAIN_TIMEOUT_MS;
+        while (pendingTasks() > 0 && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        int abandoned = 0;
+        for (Lane lane : lanes) {
+            abandoned += lane.discardPending();
+        }
+        abandoned += deferredLane.discardPending();
+        if (abandoned > 0) {
+            long total = dropped.addAndGet(abandoned);
+            log.error("停机排空超时，丢弃在队事件 {} 条（累计丢弃 {} 条），请调大 qqbot.event-threads 或缩短慢处理器",
+                    abandoned, total);
+        }
     }
 
     @Override
@@ -441,15 +520,17 @@ public final class QQBotEventBus implements AutoCloseable {
         private final Condition notEmpty = lock.newCondition();
         private final Thread worker;
         private final AtomicLong droppedCounter;
-        private final AtomicLong lastDropWarnAt;
+        /** 每条通道各自限频，避免一个通道刷屏压制其他通道。 */
+        private final AtomicLong lastDropWarnAt = new AtomicLong();
+        /** 已从队列取出、正在执行的任务数：停机排空要等它归零，否则最后一条事件会被漏等。 */
+        private final AtomicInteger inFlight = new AtomicInteger();
 
         private volatile boolean running = true;
 
-        Lane(String name, int capacity, AtomicLong droppedCounter, AtomicLong lastDropWarnAt) {
+        Lane(String name, int capacity, AtomicLong droppedCounter) {
             this.name = name;
             this.capacity = Math.max(1, capacity);
             this.droppedCounter = droppedCounter;
-            this.lastDropWarnAt = lastDropWarnAt;
             this.worker = new Thread(this::loop, name);
             this.worker.setDaemon(true);
             this.worker.start();
@@ -488,34 +569,64 @@ public final class QQBotEventBus implements AutoCloseable {
             }
         }
 
+        /** 排空判定用：在队任务 + 本通道正在执行的任务。 */
+        int pending() {
+            return size() + inFlight.get();
+        }
+
+        /** 停机后仍留在队列里的事件：取走并返回条数，由调用方计入丢弃，绝不静默消失。 */
+        int discardPending() {
+            lock.lock();
+            try {
+                int pending = queue.size();
+                queue.clear();
+                return pending;
+            } finally {
+                lock.unlock();
+            }
+        }
+
         private void loop() {
-            while (running) {
+            while (true) {
                 Runnable task;
                 lock.lock();
                 try {
-                    while (queue.isEmpty() && running) {
+                    while (queue.isEmpty()) {
+                        if (!running) {
+                            return;
+                        }
                         try {
                             notEmpty.await();
                         } catch (InterruptedException e) {
                             Thread.currentThread().interrupt();
+                            discardRemaining();
                             return;
                         }
                     }
-                    if (!running && queue.isEmpty()) {
-                        return;
-                    }
                     task = queue.pollFirst();
+                    if (task != null) {
+                        inFlight.incrementAndGet();
+                    }
                 } finally {
                     lock.unlock();
-                }
-                if (task == null) {
-                    continue;
                 }
                 try {
                     task.run();
                 } catch (Throwable t) {
                     log.error("事件任务执行异常 lane={}", name, t);
+                } finally {
+                    inFlight.decrementAndGet();
                 }
+            }
+        }
+
+        /** 本线程被中断时退出：把没跑的事件计入丢弃，避免停机时静默丢消息。 */
+        private void discardRemaining() {
+            int pending = queue.size();
+            queue.clear();
+            if (pending > 0) {
+                long total = droppedCounter.addAndGet(pending);
+                log.error("通道 {} 被中断，未执行的 {} 条事件计入丢弃（累计 {} 条）", name, pending, total);
             }
         }
 

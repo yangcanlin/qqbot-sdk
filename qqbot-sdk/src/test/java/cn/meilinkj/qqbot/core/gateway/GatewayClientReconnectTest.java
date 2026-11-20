@@ -12,15 +12,19 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * GatewayClient 重连终态测试：凭证永久错误停连、同一错误码熔断、fatal 后显式 start() 重启。
+ * GatewayClient 重连终态测试：凭证永久错误停连、同一错误码熔断、fatal 后显式 start() 重启、
+ * 换连代际守卫（老连接的迟到 onClose 不再排重连）与网关坏数据兜底。
  * 错误码分类依据官方 https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html 公共错误码。
  */
 class GatewayClientReconnectTest {
@@ -39,10 +43,14 @@ class GatewayClientReconnectTest {
     }
 
     private void build(int sameErrorLimit) {
+        build(5, 20, sameErrorLimit);
+    }
+
+    private void build(long reconnectBaseDelayMs, long reconnectMaxDelayMs, int sameErrorLimit) {
         QQBotConfig config = QQBotConfig.builder("app-id", "app-secret")
                 .baseUrl(server.url("/").toString().replaceAll("/$", ""))
-                .reconnectBaseDelayMs(5)
-                .reconnectMaxDelayMs(20)
+                .reconnectBaseDelayMs(reconnectBaseDelayMs)
+                .reconnectMaxDelayMs(reconnectMaxDelayMs)
                 .reconnectSameErrorLimit(sameErrorLimit)
                 .build();
         AccessTokenManager tokenManager = new AccessTokenManager(config, httpClient);
@@ -164,5 +172,74 @@ class GatewayClientReconnectTest {
         assertTrue(secondFatal.await(5, TimeUnit.SECONDS), "重启后应再次失败并回调 onFatal");
         assertEquals(2, fatalCalls.get());
         assertEquals(2, server.getRequestCount());
+    }
+
+    /**
+     * 双连守卫：换连后代际自增，老连接迟到的 onClose 不能再排一次重连，
+     * 否则一次 start() 会滚出多条并行连接。
+     */
+    @Test
+    void staleConnectionCloseDoesNotScheduleReconnect() throws Exception {
+        // 重连延迟拉大，保证测试窗口内只有计划回调、没有真的再连
+        build(60_000, 60_000, 5);
+        AtomicInteger reconnectPlans = new AtomicInteger();
+        gateway.addLifecycleListener(new GatewayLifecycleListener() {
+            @Override
+            public void onReconnecting(int attempt, long delayMs, String mode) {
+                reconnectPlans.incrementAndGet();
+            }
+        });
+        long before = generation();
+
+        gateway.disconnect();
+        assertEquals(before + 1, generation(), "disconnect 应作废当前连接");
+        // 只留代际这一道防线：把 closed 复位，模拟迟到的 onClose 在下一轮连接之后才到
+        writeField("closed", false);
+
+        invokeSocketClosed(before, 1006);
+        assertEquals(0, reconnectPlans.get(), "过期连接的断开不得触发重连");
+        assertEquals(0, reconnectAttempts(), "过期连接的断开不得累计重连次数");
+
+        invokeSocketClosed(before + 1, 1006);
+        assertEquals(1, reconnectPlans.get(), "当前连接的断开应正常排重连");
+    }
+
+    /** 读线程收到的坏数据必须就地吞掉，不能把网关线程带崩。 */
+    @Test
+    void malformedGatewayPayloadIsContained() throws Exception {
+        build(5);
+        Method handlePayload = GatewayClient.class.getDeclaredMethod("handlePayload", String.class);
+        handlePayload.setAccessible(true);
+
+        assertDoesNotThrow(() -> handlePayload.invoke(gateway, "这不是 JSON"));
+        assertDoesNotThrow(() -> handlePayload.invoke(gateway, "{\"op\":99999}"));
+        assertDoesNotThrow(() -> handlePayload.invoke(gateway, "{\"op\":0}"));
+    }
+
+    private long generation() throws Exception {
+        return ((java.util.concurrent.atomic.AtomicLong) readField("connectGeneration")).get();
+    }
+
+    private int reconnectAttempts() throws Exception {
+        return ((java.util.concurrent.atomic.AtomicInteger) readField("reconnectAttempts")).get();
+    }
+
+    private Object readField(String name) throws Exception {
+        Field field = GatewayClient.class.getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(gateway);
+    }
+
+    private void writeField(String name, Object value) throws Exception {
+        Field field = GatewayClient.class.getDeclaredField(name);
+        field.setAccessible(true);
+        field.set(gateway, value);
+    }
+
+    private void invokeSocketClosed(long connectGenerationValue, int code) throws Exception {
+        Method method = GatewayClient.class.getDeclaredMethod("onSocketClosed",
+                long.class, int.class, String.class, boolean.class);
+        method.setAccessible(true);
+        method.invoke(gateway, connectGenerationValue, code, "test", true);
     }
 }

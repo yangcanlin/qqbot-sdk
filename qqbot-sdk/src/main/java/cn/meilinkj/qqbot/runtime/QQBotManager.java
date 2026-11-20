@@ -41,16 +41,27 @@ public final class QQBotManager implements AutoCloseable {
     private final List<QQBotManagerListener> listeners = new CopyOnWriteArrayList<>();
 
     private volatile QQBotConfigSource source;
+    private volatile boolean closed;
 
     /** 挂载配置源：立即全量同步一次，并订阅后续变更。重复挂载会替换旧配置源。 */
     public synchronized QQBotManager attach(QQBotConfigSource configSource) {
         Objects.requireNonNull(configSource, "configSource 不能为空");
+        ensureOpen();
         if (source != null) {
-            log.warn("替换已挂载的配置源（旧实例定义保留，由新配置源同步决定去留）");
+            log.warn("替换已挂载的配置源：按新配置源全量同步，新源里没有的实例会被释放");
         }
         this.source = configSource;
         sync(configSource.load());
         configSource.onChange(definitions -> {
+            // 配置源的推送可能来自它自己的线程：只接受当前挂载源的推送，被关闭后的管理器不再重建实例
+            if (this.source != configSource) {
+                log.debug("忽略已替换配置源的推送：{}", configSource.getClass().getSimpleName());
+                return;
+            }
+            if (closed) {
+                log.debug("管理器已关闭，忽略配置源推送（{} 台定义）", definitions.size());
+                return;
+            }
             try {
                 sync(definitions);
             } catch (RuntimeException e) {
@@ -58,6 +69,17 @@ public final class QQBotManager implements AutoCloseable {
             }
         });
         return this;
+    }
+
+    /** 管理器是否已释放：关闭后不再接受挂载与同步。 */
+    public boolean isClosed() {
+        return closed;
+    }
+
+    private void ensureOpen() {
+        if (closed) {
+            throw new IllegalStateException("QQBotManager 已关闭，请新建一个管理器（关闭后的实例不可复用）");
+        }
     }
 
     /** 当前挂载的配置源，未挂载时为 null。 */
@@ -71,6 +93,7 @@ public final class QQBotManager implements AutoCloseable {
      */
     public synchronized QQBot add(QQBotDefinition definition) {
         Objects.requireNonNull(definition, "definition 不能为空");
+        ensureOpen();
         if (bots.containsKey(definition.name())) {
             throw new IllegalStateException("机器人实例已存在: " + definition.name());
         }
@@ -80,6 +103,7 @@ public final class QQBotManager implements AutoCloseable {
     /** 新增或替换：同名实例且定义完全相同则原样保留，否则关闭旧实例并按新定义重建。 */
     public synchronized QQBot update(QQBotDefinition definition) {
         Objects.requireNonNull(definition, "definition 不能为空");
+        ensureOpen();
         QQBot existing = bots.get(definition.name());
         if (existing != null && existing.definition().equals(definition)) {
             log.debug("机器人 {} 定义未变化，跳过重建", definition.name());
@@ -108,6 +132,10 @@ public final class QQBotManager implements AutoCloseable {
      */
     public synchronized Diff sync(Collection<QQBotDefinition> definitions) {
         Objects.requireNonNull(definitions, "definitions 不能为空");
+        if (closed) {
+            log.debug("管理器已关闭，忽略本次同步（{} 台定义）", definitions.size());
+            return new Diff(List.of(), List.of(), List.of(), List.of());
+        }
         Map<String, QQBotDefinition> wanted = new LinkedHashMap<>();
         for (QQBotDefinition definition : definitions) {
             Objects.requireNonNull(definition, "definition 不能为空");
@@ -194,9 +222,13 @@ public final class QQBotManager implements AutoCloseable {
         bots.values().forEach(QQBot::stop);
     }
 
-    /** 释放全部实例。配置源需先自行停止推送，否则关闭后仍会被重新同步。 */
+    /**
+     * 释放全部实例并关闭管理器：之后配置源再怎么推送也不会重建实例，
+     * {@code attach}/{@code add}/{@code update} 会直接报错。
+     */
     @Override
     public synchronized void close() {
+        closed = true;
         for (String name : new ArrayList<>(bots.keySet())) {
             uninstall(bots.remove(name));
         }
@@ -215,11 +247,34 @@ public final class QQBotManager implements AutoCloseable {
     private QQBot install(QQBotDefinition definition) {
         QQBot bot = QQBot.of(definition);
         bots.put(definition.name(), bot);
-        notify(l -> l.onBotAdded(bot));
+        boolean ready = notifyAdded(bot);
         if (definition.autoStart()) {
-            bot.start();
+            if (ready) {
+                bot.start();
+            } else {
+                log.error("机器人 {} 的插件/订阅装配失败，本次不连接网关：修复后调用 bot.start() 或让配置源重新推送",
+                        definition.name());
+            }
         }
         return bot;
+    }
+
+    /**
+     * 逐台通知实例加入。任一回调异常都视为这台装配失败：宁可让它停在停止状态，
+     * 也不能"网关连上了、事件却没人处理"，那种状态从日志外面看不出来。
+     */
+    private boolean notifyAdded(QQBot bot) {
+        boolean ready = true;
+        for (QQBotManagerListener listener : listeners) {
+            try {
+                listener.onBotAdded(bot);
+            } catch (RuntimeException | Error e) {
+                ready = false;
+                log.error("机器人 {} 装配订阅/插件失败（{}）：{}，已跳过该机启动",
+                        bot.name(), listener.getClass().getSimpleName(), e.getMessage(), e);
+            }
+        }
+        return ready;
     }
 
     private void uninstall(QQBot bot) {

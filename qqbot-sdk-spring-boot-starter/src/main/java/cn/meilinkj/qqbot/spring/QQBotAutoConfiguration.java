@@ -11,6 +11,9 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 /**
  * Spring Boot 3 自动装配（2.0+）：
  * <ul>
@@ -43,17 +46,28 @@ public class QQBotAutoConfiguration {
     }
 
     @Bean
+    @ConditionalOnMissingBean
     public QQBotSubscriptionRegistrar qqBotSubscriptionRegistrar(ObjectProvider<QQBotManager> managerProvider) {
         return new QQBotSubscriptionRegistrar(managerProvider);
     }
 
     /** 应用就绪后挂载配置源：此时所有 Bean 已就绪，订阅已装配，实例才建立连接。 */
     @Bean
+    @ConditionalOnMissingBean(name = "qqBotAttachRunner")
     public ApplicationRunner qqBotAttachRunner(QQBotManager manager, QQBotConfigSource source,
-                                               QQBotProperties properties) {
+                                                QQBotProperties properties,
+                                                ObjectProvider<QQBotSubscriptionRegistrar> registrarProvider) {
         return args -> {
-            if (properties.isAttachAtStartup()) {
-                manager.attach(source);
+            if (!properties.isAttachAtStartup()) {
+                return;
+            }
+            manager.attach(source);
+            QQBotSubscriptionRegistrar registrar = registrarProvider.getIfAvailable();
+            if (registrar != null) {
+                // 实例清单到这里才确定，注解里的 bots= 有没有写错要等这一步才核对得出
+                Set<String> known = new LinkedHashSet<>(manager.names());
+                source.load().forEach(definition -> known.add(definition.name()));
+                registrar.validateDeclaredBots(known, properties.isFailOnUnknownBots());
             }
         };
     }

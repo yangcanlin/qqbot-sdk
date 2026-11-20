@@ -204,8 +204,9 @@ public class HttpApiClient {
     }
 
     private void sleepBackoff(int attempt) {
+        // 位移封顶：maxRetries 配大了 1L << (attempt-1) 会绕回变成小数
         long delay = Math.min(config.getRetryMaxDelayMs(),
-                config.getRetryBaseDelayMs() * (1L << (attempt - 1)));
+                config.getRetryBaseDelayMs() * (1L << Math.min(Math.max(attempt - 1, 0), 16)));
         delay += ThreadLocalRandom.current().nextLong(delay / 2 + 1);
         try {
             Thread.sleep(delay);

@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 事件类型集合工具：把"父子重叠"的类型清单压成最小互不包含集合，并做命中判定。
+ * 事件类型集合工具：登记时去重，分发时判定命中。
  */
 final class EventTargets {
 
@@ -12,24 +12,19 @@ final class EventTargets {
     }
 
     /**
-     * 剔除能被同集合中其他类型赋值的父类型，保证一条事件对一次登记最多命中一次。
-     * 例：{@code {GuildEvent, GuildCreateEvent}} → {@code {GuildCreateEvent}}；
-     * {@code {GuildCreateEvent, GuildUpdateEvent}} 原样保留。
+     * 去掉重复声明并保持登记顺序，其余原样保留。
+     *
+     * <p>这里<b>不</b>剔除父子重叠的类型：命中判定是布尔的（{@link #matches} 一条登记最多命中一次），
+     * 剔除父类型只会让声明变成 {@code {GuildEvent, GuildCreateEvent}} 的登记收不到
+     * {@code GuildUpdateEvent} 这类同级子类，把订阅范围悄悄缩小。</p>
      */
-    static Class<?>[] minimize(Class<?>[] declared) {
-        if (declared == null || declared.length <= 1) {
-            return declared == null ? new Class<?>[0] : declared;
+    static Class<?>[] normalize(Class<?>[] declared) {
+        if (declared == null || declared.length == 0) {
+            return new Class<?>[0];
         }
         List<Class<?>> kept = new ArrayList<>(declared.length);
         for (Class<?> candidate : declared) {
-            boolean covered = false;
-            for (Class<?> other : declared) {
-                if (other != candidate && candidate.isAssignableFrom(other)) {
-                    covered = true;
-                    break;
-                }
-            }
-            if (!covered) {
+            if (candidate != null && !kept.contains(candidate)) {
                 kept.add(candidate);
             }
         }

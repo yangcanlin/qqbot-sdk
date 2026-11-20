@@ -24,12 +24,14 @@ import cn.meilinkj.qqbot.core.event.message.C2CMessageCreateEvent;
 import cn.meilinkj.qqbot.core.event.message.GroupAtMessageCreateEvent;
 import cn.meilinkj.qqbot.core.event.message.GroupMessageCreateEvent;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.aop.framework.ProxyFactory;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -40,6 +42,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * 订阅装配测试（2.0）：注解方法、接口 Bean、插件 Bean 三条路径，实例分流、拦截优先、
@@ -256,6 +259,94 @@ class QQBotSubscriptionRegistrarTest {
                     assertThat(backup.bus().stats().passiveDropped()).isEqualTo(1);
                     assertThat(backup.bus().stats().blocked()).isZero();
                 });
+    }
+
+    @Test
+    void unknownBotsNameOnlyWarnsByDefault() {
+        runner.withUserConfiguration(TypoBotsConfig.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            QQBotManager manager = manager(context);
+            // 名字写错的订阅一条都不匹配：不装空插件，describe() 里不会出现 handles=0 的误导项
+            assertThat(manager.get("main").plugins().find("typoProbe")).isEmpty();
+            assertThat(manager.get("backup").plugins().find("typoProbe")).isEmpty();
+            // 默认只核对告警，不阻断启动
+            context.getBean(QQBotSubscriptionRegistrar.class).validateDeclaredBots(manager.names(), false);
+        });
+    }
+
+    @Test
+    void unknownBotsNameFailsStartupWhenSwitchIsOn() {
+        runner.withUserConfiguration(TypoBotsConfig.class).run(context -> {
+            QQBotManager manager = manager(context);
+            QQBotSubscriptionRegistrar registrar = context.getBean(QQBotSubscriptionRegistrar.class);
+
+            assertThatThrownBy(() -> registrar.validateDeclaredBots(manager.names(), true))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("订阅声明的机器人实例不存在")
+                    .hasMessageContaining("typoProbe")
+                    .hasMessageContaining("mian")
+                    .hasMessageContaining("main,backup")
+                    .hasMessageContaining("qqbot.fail-on-unknown-bots=true");
+        });
+    }
+
+    @Test
+    void matchingBotsNamePassesValidation() {
+        runner.withUserConfiguration(ProbeConfig.class).run(context -> {
+            QQBotManager manager = manager(context);
+
+            context.getBean(QQBotSubscriptionRegistrar.class).validateDeclaredBots(manager.names(), true);
+
+            assertThat(manager.get("main").plugins().find("probe")).isPresent();
+        });
+    }
+
+    @Test
+    void unrelatedPrototypeBeanDoesNotBlockStartup() {
+        runner.withUserConfiguration(PrototypeConfig.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            // 无关的 prototype Bean 不该因为装了 starter 就被要求成 singleton
+            assertThat(context).hasSingleBean(Probe.class);
+            assertThat(main(context).plugins().find("probe")).isPresent();
+        });
+    }
+
+    @Test
+    void subscriptionBeanBehindJdkProxyIsStillInstalled() throws Exception {
+        runner.withUserConfiguration(ProxiedListenerConfig.class).run(context -> {
+            assertThat(context).hasNotFailed();
+            QQBot bot = main(context);
+            assertThat(bot.plugins().find("proxiedListener"))
+                    .as("JDK 代理后的注解留在实现类上，装配不能因此漏掉")
+                    .isPresent();
+
+            bot.bus().dispatch(payload("GROUP_AT_MESSAGE_CREATE"));
+            assertThat(ProxiedListener.latch.await(2, TimeUnit.SECONDS)).isTrue();
+        });
+    }
+
+    @Test
+    void customRegistrarBeanReplacesTheAutoConfiguredOne() {
+        runner.withUserConfiguration(CustomRegistrarConfig.class).run(context -> {
+            assertThat(context).hasSingleBean(QQBotSubscriptionRegistrar.class);
+            assertThat(context.getBean(QQBotSubscriptionRegistrar.class)).isInstanceOf(CustomRegistrar.class);
+        });
+    }
+
+    /** 用户自带装配器时自动装配让位（订阅由用户自己负责）。 */
+    static class CustomRegistrar extends QQBotSubscriptionRegistrar {
+        CustomRegistrar(ObjectProvider<QQBotManager> managerProvider) {
+            super(managerProvider);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class CustomRegistrarConfig {
+
+        @Bean
+        QQBotSubscriptionRegistrar customRegistrar(ObjectProvider<QQBotManager> managerProvider) {
+            return new CustomRegistrar(managerProvider);
+        }
     }
 
     private static QQBotDefinition definition(String name) {
@@ -508,6 +599,75 @@ class QQBotSubscriptionRegistrarTest {
 
         @QQBotListener
         public void bad(BotEvent event) {
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class TypoBotsConfig {
+
+        @Bean
+        TypoProbe typoProbe() {
+            return new TypoProbe();
+        }
+    }
+
+    /** {@code bots} 写成了不存在的实例名（mian），挂载后才核对得出来。 */
+    static class TypoProbe {
+
+        @QQBotListener(value = GroupAtMessageCreateEvent.class, bots = "mian")
+        public void onAt(GroupAtMessageCreateEvent event) {
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class PrototypeConfig {
+
+        @Bean
+        Probe probe() {
+            return new Probe();
+        }
+
+        @Bean
+        @org.springframework.context.annotation.Scope("prototype")
+        PlainService plainService() {
+            return new PlainService();
+        }
+    }
+
+    /** 与 QQBot 无关的普通 Bean：故意声明成 prototype，用来确认扫描不会误伤。 */
+    static class PlainService {
+
+        public String hello() {
+            return "hello";
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class ProxiedListenerConfig {
+
+        @Bean
+        ListenerContract proxiedListener() {
+            ProxyFactory factory = new ProxyFactory(new ProxiedListener());
+            factory.setInterfaces(ListenerContract.class);
+            factory.addAdvice((org.aopalliance.intercept.MethodInterceptor) invocation -> invocation.proceed());
+            return (ListenerContract) factory.getProxy();
+        }
+    }
+
+    interface ListenerContract {
+
+        void onAt(GroupAtMessageCreateEvent event);
+    }
+
+    /** 被 JDK 动态代理包住的订阅 Bean：注解只在实现类上。 */
+    static class ProxiedListener implements ListenerContract {
+
+        static final CountDownLatch latch = new CountDownLatch(1);
+
+        @Override
+        @QQBotListener(GroupAtMessageCreateEvent.class)
+        public void onAt(GroupAtMessageCreateEvent event) {
+            latch.countDown();
         }
     }
 }

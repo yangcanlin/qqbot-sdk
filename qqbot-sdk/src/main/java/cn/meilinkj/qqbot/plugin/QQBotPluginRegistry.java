@@ -27,8 +27,12 @@ import java.util.concurrent.atomic.AtomicReference;
  * 已在执行的事件跑完，可随时 {@code enable} 恢复）；{@code unregister} 连登记一起撤销。</p>
  *
  * <p>线程安全：所有变更操作在同一把锁上串行，读操作返回快照。插件钩子（
- * {@code onEnable}/{@code onDisable}）在持锁期间执行，最长等待 5 秒，
- * 钩子内不要再回调注册表。</p>
+ * {@code bind}/{@code onEnable}/{@code onDisable}）在独立线程上执行、持锁期间最多等待 5 秒，
+ * 超时后中断钩子线程并继续（{@code bind}/{@code onEnable} 超时视为安装失败并回滚，
+ * {@code onDisable} 超时只告警），钩子内不要再回调注册表。</p>
+ *
+ * <p>安装顺序：{@code bind} 完成登记后立即关闭开关，{@code onEnable} 预热结束后才打开开关，
+ * 避免预热没跑完就有事件打进来。</p>
  */
 public final class QQBotPluginRegistry {
 
@@ -45,7 +49,10 @@ public final class QQBotPluginRegistry {
     }
 
     /**
-     * 安装插件：开作用域 → {@code bind} → {@code onEnable}。
+     * 安装插件：开作用域 → {@code bind}（先关掉登记开关）→ {@code onEnable} 预热 → 打开开关。
+     *
+     * <p>开关在 {@code bind} 之后、{@code onEnable} 之前关闭，是为了让预热跑完之前
+     * 事件不会打到还没初始化好的插件上；{@code onEnable} 返回后才开始接事件。</p>
      *
      * @return 安装快照
      * @throws IllegalArgumentException id 为空
@@ -62,19 +69,22 @@ public final class QQBotPluginRegistry {
                     "插件 id 冲突：%s 已安装在机器人 %s 上，请先 unregister 或换一个 id", id, bot.name()));
         }
         QQBotScope scope = bus.scope(id, plugin.order());
-        try {
-            plugin.bind(scope);
-        } catch (RuntimeException | Error e) {
+        Entry entry = new Entry(plugin, scope, Instant.now());
+        HookResult bind = runHook(plugin, "bind", () -> plugin.bind(scope));
+        if (bind.failed()) {
             scope.close();
-            throw new IllegalStateException("插件 bind 失败，已回滚登记: " + id, e);
+            throw new IllegalStateException("插件 bind 失败，已回滚登记: " + id, bind.error());
         }
-        entries.put(id, new Entry(plugin, scope, Instant.now()));
-        HookResult hook = runHook(plugin, true);
-        if (hook.failed()) {
+        setHandles(entry, false);
+        entries.put(id, entry);
+        HookResult enable = runHook(plugin, "onEnable", () -> plugin.onEnable(bot));
+        if (enable.failed()) {
             entries.remove(id);
             scope.close();
-            throw new IllegalStateException("插件 onEnable 失败，已回滚安装: " + id, hook.error());
+            throw new IllegalStateException("插件 onEnable 失败，已回滚安装: " + id, enable.error());
         }
+        entry.enabled = true;
+        setHandles(entry, true);
         QQBotPluginInfo info = snapshot(entries.get(id));
         log.info("插件安装完成 bot={} {}", bot.name(), info);
         return info;
@@ -96,7 +106,7 @@ public final class QQBotPluginRegistry {
         }
         setHandles(entry, false);
         entry.enabled = false;
-        runHook(entry.plugin, false);
+        runDisableHook(entry.plugin);
         log.info("插件停用 bot={} id={}", bot.name(), id);
         return true;
     }
@@ -112,7 +122,7 @@ public final class QQBotPluginRegistry {
         if (entry.enabled) {
             return false;
         }
-        HookResult hook = runHook(entry.plugin, true);
+        HookResult hook = runHook(entry.plugin, "onEnable", () -> entry.plugin.onEnable(bot));
         if (hook.failed()) {
             throw new IllegalStateException("插件 onEnable 失败，保持停用: " + id, hook.error());
         }
@@ -141,7 +151,7 @@ public final class QQBotPluginRegistry {
         setHandles(entry, false);
         int revoked = entry.scope.handles().size();
         entry.scope.close();
-        runHook(entry.plugin, false);
+        runDisableHook(entry.plugin);
         log.info("插件卸载 bot={} id={} 撤销登记 {} 条", bot.name(), id, revoked);
         return true;
     }
@@ -194,7 +204,7 @@ public final class QQBotPluginRegistry {
                 if (entry != null) {
                     setHandles(entry, false);
                     entry.scope.close();
-                    runHook(entry.plugin, false);
+                    runDisableHook(entry.plugin);
                 }
             } catch (RuntimeException e) {
                 log.warn("机器人释放时卸载插件失败 bot={} id={}", bot.name(), id, e);
@@ -222,46 +232,50 @@ public final class QQBotPluginRegistry {
                 entry.scope.handles().size(), entry.installedAt);
     }
 
-    /** 在独立守护线程上执行钩子，最多等 {@value #HOOK_TIMEOUT_MS} 毫秒。 */
-    private HookResult runHook(QQBotPlugin plugin, boolean enabling) {
+    /** 在独立守护线程上执行钩子，最多等 {@value #HOOK_TIMEOUT_MS} 毫秒，超时后中断该线程。 */
+    private HookResult runHook(QQBotPlugin plugin, String what, ThrowingRunnable body) {
         AtomicReference<Throwable> error = new AtomicReference<>();
-        Runnable body = () -> {
+        Thread thread = new Thread(() -> {
             try {
-                if (enabling) {
-                    plugin.onEnable(bot);
-                } else {
-                    plugin.onDisable(bot);
-                }
+                body.run();
             } catch (Throwable t) {
                 error.set(t);
             }
-        };
-        Thread thread = new Thread(body, "qqbot-plugin-hook-" + bot.name() + "-" + plugin.id());
+        }, "qqbot-plugin-hook-" + bot.name() + "-" + plugin.id());
         thread.setDaemon(true);
         thread.start();
         try {
             thread.join(HOOK_TIMEOUT_MS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            thread.interrupt();
             return new HookResult(false, e);
         }
         if (thread.isAlive()) {
-            log.warn("插件钩子超时 bot={} id={} 方法={} 超过 {}ms 未返回，继续执行（钩子内不要再回调注册表）",
-                    bot.name(), plugin.id(), enabling ? "onEnable" : "onDisable", HOOK_TIMEOUT_MS);
-            return enabling
-                    ? new HookResult(false, new IllegalStateException(
-                            "onEnable 超过 " + HOOK_TIMEOUT_MS + "ms 未返回"))
-                    : new HookResult(true, null);
+            thread.interrupt();
+            log.warn("插件钩子超时 bot={} id={} 方法={} 超过 {}ms 未返回，已中断钩子线程并继续"
+                    + "（钩子内不要再回调注册表）", bot.name(), plugin.id(), what, HOOK_TIMEOUT_MS);
+            return new HookResult(false, new IllegalStateException(
+                    what + " 超过 " + HOOK_TIMEOUT_MS + "ms 未返回"));
         }
         Throwable t = error.get();
-        if (t != null) {
-            if (!enabling) {
-                log.error("插件 onDisable 异常，忽略并继续卸载 bot={} id={}", bot.name(), plugin.id(), t);
-                return new HookResult(true, null);
-            }
-            return new HookResult(false, t);
+        return t == null ? new HookResult(true, null) : new HookResult(false, t);
+    }
+
+    /**
+     * 收尾钩子：语义是"登记已关闭，通知插件收尾"，异常与超时都只记日志，
+     * 不影响停用/卸载已经生效的事实。
+     */
+    private void runDisableHook(QQBotPlugin plugin) {
+        HookResult hook = runHook(plugin, "onDisable", () -> plugin.onDisable(bot));
+        if (hook.failed()) {
+            log.error("插件 onDisable 异常，忽略并继续 bot={} id={}", bot.name(), plugin.id(), hook.error());
         }
-        return new HookResult(true, null);
+    }
+
+    /** 钩子体：允许抛任何异常，由 {@link #runHook} 捕获后决定回滚还是忽略。 */
+    private interface ThrowingRunnable {
+        void run() throws Throwable;
     }
 
     private record HookResult(boolean ok, Throwable error) {

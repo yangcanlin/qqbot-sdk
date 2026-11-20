@@ -31,6 +31,7 @@ import java.util.Map;
  *       app-secret: ${QQBOT_BACKUP_APP_SECRET}
  *       passive: true            # 备机：保持连接但不派发业务事件
  *   attach-at-startup: true      # 应用就绪后按配置建实例，并按各台 autoStart 连接
+ *   fail-on-unknown-bots: false  # 注解 bots= 写了不存在的实例名时是否让启动失败（默认只告警）
  * </pre>
  *
  * <p>凭证一律用环境变量注入，不要写进配置文件提交。</p>
@@ -43,6 +44,12 @@ public class QQBotProperties {
 
     /** 应用就绪后是否把配置源挂到管理器上（挂载即建实例，并按各台 autoStart 连接）。 */
     private boolean attachAtStartup = true;
+
+    /**
+     * 注解里写了 {@code bots="名字"} 但实例清单中没有这台机器人时，是否直接让启动失败。
+     * 默认 false：挂载完成后打一条 WARN 并列出合法实例名。
+     */
+    private boolean failOnUnknownBots = false;
 
     /** 全局默认，bots.* 未配置的字段继承这里。 */
     private Settings shared = new Settings();
@@ -64,6 +71,14 @@ public class QQBotProperties {
 
     public void setAttachAtStartup(boolean attachAtStartup) {
         this.attachAtStartup = attachAtStartup;
+    }
+
+    public boolean isFailOnUnknownBots() {
+        return failOnUnknownBots;
+    }
+
+    public void setFailOnUnknownBots(boolean failOnUnknownBots) {
+        this.failOnUnknownBots = failOnUnknownBots;
     }
 
     public Settings getShared() {

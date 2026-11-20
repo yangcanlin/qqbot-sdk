@@ -68,7 +68,9 @@ public class GatewayClient {
     /** 熔断跟踪：上一次带错误码的失败标识与连续次数，连接成功或错误变化时重置。 */
     private String lastErrorKey;
     private int sameErrorStreak;
-    private ScheduledFuture<?> heartbeatTask;
+    private volatile ScheduledFuture<?> heartbeatTask;
+    /** 连接代际：只有最新一次连接的断开事件才会触发重连，避免 stop/start 交错产生孤儿连接。 */
+    private final AtomicLong connectGeneration = new AtomicLong();
 
     public GatewayClient(QQBotConfig config, AccessTokenManager tokenManager,
                          HttpApiClient http, QQBotEventBus bus) {
@@ -131,6 +133,8 @@ public class GatewayClient {
     public void disconnect() {
         closed = true;
         stopHeartbeat();
+        // 作废当前连接：迟到的 onClose 不再触发重连，紧随其后的 start() 只建一条连接
+        connectGeneration.incrementAndGet();
         closeSocket(1000, "client disconnect");
     }
 
@@ -173,7 +177,11 @@ public class GatewayClient {
             JsonNode gateway = http.executeRaw("GET", "/gateway", null);
             String url = gateway.get("url").asText();
             log.info("连接 QQ 机器人网关: {}", url);
-            WebSocketClient client = new InnerClient(URI.create(url));
+            // 代际先自增：随后旧连接的断开事件会因为不是当前代际而被忽略，
+            // 不会再排一次重连；同时把还没关死的旧连接关掉，避免它带着新代际继续收事件变成孤儿连接
+            long generation = connectGeneration.incrementAndGet();
+            closeSocket(1000, "superseded by new connection");
+            WebSocketClient client = new InnerClient(URI.create(url), generation);
             // 关闭 Java-WebSocket 内置丢连检测，使用官方心跳机制维护连接
             client.setConnectionLostTimeout(0);
             synchronized (lock) {
@@ -308,7 +316,12 @@ public class GatewayClient {
         }
     }
 
-    private void onSocketClosed(int code, String reason, boolean remote) {
+    private void onSocketClosed(long generation, int code, String reason, boolean remote) {
+        if (generation != connectGeneration.get()) {
+            log.debug("忽略过期连接的断开事件 gen={} 当前 gen={} code={}",
+                    generation, connectGeneration.get(), code);
+            return;
+        }
         stopHeartbeat();
         if (closed) {
             return;
@@ -435,8 +448,11 @@ public class GatewayClient {
 
     private class InnerClient extends WebSocketClient {
 
-        InnerClient(URI serverUri) {
+        private final long generation;
+
+        InnerClient(URI serverUri, long generation) {
             super(serverUri);
+            this.generation = generation;
         }
 
         @Override
@@ -446,12 +462,21 @@ public class GatewayClient {
 
         @Override
         public void onMessage(String message) {
-            handlePayload(message);
+            // 本回调跑在 WS 读线程上：异常逃逸会让读线程退出、连接哑掉，所以这里必须兜住
+            try {
+                handlePayload(message);
+            } catch (Throwable t) {
+                log.error("网关下行处理异常，已忽略本条消息: {}", t.getMessage(), t);
+            }
         }
 
         @Override
         public void onClose(int code, String reason, boolean remote) {
-            onSocketClosed(code, reason, remote);
+            try {
+                onSocketClosed(generation, code, reason, remote);
+            } catch (Throwable t) {
+                log.error("网关断开处理异常 code={}: {}", code, t.getMessage(), t);
+            }
         }
 
         @Override
