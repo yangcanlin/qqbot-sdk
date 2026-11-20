@@ -9,6 +9,11 @@ description: 使用 qqbot-sdk（Maven cn.meilinkj.qqbot）进行 QQ 开放平台
 
 qqbot-sdk 是严格对齐 QQ 机器人官方开发文档（V2）的 Java SDK，覆盖群聊、单聊（C2C）、频道三类场景的消息收发，以及群聊管理、频道管理（子频道、频道成员、身份组与权限、禁言、公告、精华、日程、音频、论坛帖子、接口授权）、消息表情表态、自定义菜单/指令面板等管理接口。本 Skill 提供准确的方法签名、任务模板与平台规则，避免凭记忆猜测 API 造成幻觉。
 
+- **技能包版本**：`1.2.0` —— 本包描述的是 SDK **1.2.0** 的接口形态（1.2.0 未单独发布，全部变更已并入 2.0.0）。
+  若工程依赖 `cn.meilinkj.qqbot:qqbot-sdk:2.0.0` 及以上，本包内容**不适用**：2.0 是单模块坐标、
+  订阅统一走 `client.bus()` 链式登记（没有 `client.on(事件类, 处理器)` 两参写法），
+  starter 注解改名 `@QQBotListener` / `@QQBotInterceptor`，配置改为 `qqbot.shared` + `qqbot.bots.<实例名>` 两级。
+  2.0 的准确写法以 Gitee Wiki 与源码为准，别照本包正文生成 2.0 代码。
 - 构件：`cn.meilinkj.qqbot:qqbot-sdk-api:1.2.0`（Java 17+；core 会传递引入）
 - Spring Boot 3.x：改用 `qqbot-sdk-spring-boot-starter`，事件订阅支持接口式 `EventListener` Bean 与注解式 `@QQBotEvent` / `@QQBotLifecycle`（1.2.0+，见 R9b）
 - 主仓库：<https://gitee.com/meilinkj/qqbot-sdk>；详细文档：<https://gitee.com/meilinkj/qqbot-sdk/wikis>
