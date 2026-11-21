@@ -81,10 +81,30 @@ class QQBotAutoConfigurationTest {
     }
 
     @Test
-    void startupFailsWithoutAnyBot() {
+    void bootsWithoutAnyBotAndLeavesManagerUnattached() {
         runner.run(context -> {
-            assertThat(context).hasFailed();
-            assertThat(context.getStartupFailure()).hasMessageContaining("qqbot.bots");
+            assertThat(context).hasNotFailed();
+            QQBotManager manager = context.getBean(QQBotManager.class);
+
+            runStartupRunner(context.getBean(ApplicationRunner.class));
+
+            // 空清单不挂 properties 配置源：运行期手工添加的机器人才不会被后续同步覆盖
+            assertThat(manager.source()).isNull();
+            assertThat(manager.names()).isEmpty();
+        });
+    }
+
+    @Test
+    void addsBotsAtRuntimeAfterEmptyStartup() {
+        runner.run(context -> {
+            runStartupRunner(context.getBean(ApplicationRunner.class));
+            QQBotManager manager = context.getBean(QQBotManager.class);
+
+            manager.add(QQBotDefinition.builder("ui-added",
+                    QQBotConfig.builder("10001", "secret-ui").build()).autoStart(false).build());
+
+            assertThat(manager.names()).containsExactly("ui-added");
+            assertThat(manager.first().status()).isEqualTo(QQBotStatus.STOPPED);
         });
     }
 

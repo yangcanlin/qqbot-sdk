@@ -25,6 +25,10 @@ import java.util.function.Consumer;
  *       每次推送变更都按名字做增量：新增的建实例、定义变了的重建、删掉的释放。</li>
  * </ul>
  *
+ * <p>不挂载配置源也能用：{@code new QQBotManager()} 起步是零台实例，应用可以先起来，
+ * 之后由管理界面逐台 {@code add(...)}。一旦挂了配置源，实例清单就以配置源为准，
+ * 手工 {@code add/update/remove} 的改动会在下一次推送时被覆盖（会打 WARN）。</p>
+ *
  * <pre>{@code
  * QQBotManager manager = new QQBotManager().attach(new InMemoryQQBotConfigSource(List.of(
  *         QQBotDefinition.of("main", mainConfig),
@@ -97,6 +101,7 @@ public final class QQBotManager implements AutoCloseable {
         if (bots.containsKey(definition.name())) {
             throw new IllegalStateException("机器人实例已存在: " + definition.name());
         }
+        warnManualChange("新增", definition.name());
         return install(definition);
     }
 
@@ -109,6 +114,7 @@ public final class QQBotManager implements AutoCloseable {
             log.debug("机器人 {} 定义未变化，跳过重建", definition.name());
             return existing;
         }
+        warnManualChange("改动", definition.name());
         if (existing != null) {
             uninstall(existing);
         }
@@ -121,6 +127,7 @@ public final class QQBotManager implements AutoCloseable {
         if (bot == null) {
             return false;
         }
+        warnManualChange("移除", name);
         uninstall(bot);
         return true;
     }
@@ -189,7 +196,8 @@ public final class QQBotManager implements AutoCloseable {
     /** 第一台实例，适合"只有一个机器人"的便捷写法。没有实例时抛异常。 */
     public synchronized QQBot first() {
         if (bots.isEmpty()) {
-            throw new IllegalStateException("尚未配置任何机器人实例（qqbot.bots 或配置源为空）");
+            throw new IllegalStateException("当前没有任何机器人实例：配置里未写 qqbot.bots，也还没在运行期添加"
+                    + "（manager.add(...) 或配置源推送）");
         }
         return bots.values().iterator().next();
     }
@@ -242,6 +250,18 @@ public final class QQBotManager implements AutoCloseable {
                 "机器人实例管理器：%d 台%s%n", bots.size(), source == null ? "" : "（配置源 " + source.getClass().getSimpleName() + "）"));
         bots.values().forEach(bot -> sb.append(bot.describe()).append('\n'));
         return sb.toString();
+    }
+
+    /**
+     * 挂了配置源又以手工方式改实例时提前告警：下一次推送会按配置源覆盖，
+     * 免得界面加完机器人过一阵子自己消失却查不到原因。
+     */
+    private void warnManualChange(String action, String name) {
+        QQBotConfigSource current = source;
+        if (current != null) {
+            log.warn("已挂载配置源（{}）：手工{}实例 {} 不在配置源里，下一次同步会按配置源覆盖。"
+                    + "要长期生效请改配置源内容，或调用 sync(...)", current.getClass().getSimpleName(), action, name);
+        }
     }
 
     private QQBot install(QQBotDefinition definition) {

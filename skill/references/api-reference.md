@@ -901,7 +901,7 @@
 | 键 | 类型 | 默认 | 说明 |
 | --- | --- | --- | --- |
 | `qqbot.enabled` | boolean | `true` | 是否装配机器人相关 Bean。 |
-| `qqbot.attach-at-startup` | boolean | `true` | 应用就绪后是否把配置源挂到管理器上（挂载即建实例，并按各台 autoStart 连接）。 |
+| `qqbot.attach-at-startup` | boolean | `true` | 应用就绪后是否把配置源挂到管理器上（挂载即建实例，并按各台 autoStart 连接）；`qqbot.bots` 为空时跳过挂载。 |
 | `qqbot.fail-on-unknown-bots` | boolean | `false` | 注解里写了 `bots="名字"` 但实例清单中没有这台机器人时，是否直接让启动失败。 默认 false：挂载完成后打一条 WARN 并列出合法实例名。 |
 
 以下键写在 `qqbot.shared.` 或 `qqbot.bots.<实例名>.` 后面（实例级优先，未配置回落全局，再回落 SDK 默认）：

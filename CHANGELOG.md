@@ -1,6 +1,6 @@
 # Changelog
 
-> 最后修改时间：2026-11-21 04:25:00
+> 最后修改时间：2026-11-22 03:18:32
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
@@ -58,10 +58,16 @@
 - starter：注解式订阅按 Bean 扫描装配为同名插件（`id` = Bean 名），可 `bot.plugins().disable("beanName")` 运行期停用；
   AOP 代理（JDK 与 CGLIB）方法均可解析；`qqbot.fail-on-unknown-bots=true` 时声明了不存在的实例名直接启动失败，
   默认关闭并在首次全量同步后打 WARN。
+- starter：**允许零机器人启动**——`qqbot.bots` 一段都不写不再是配置错误，应用照常起来（此时跳过挂载 properties
+  配置源，实例清单不受任何推送覆盖），机器人由管理界面在运行期通过 `QQBotManager.add(...)` 添加；
+  需要持久化的托管型系统仍可自行提供 `QQBotConfigSource` Bean 接管（写了凭证缺了照旧启动即报错）。
+- runtime：`add` / `update` / `remove` 在已挂载配置源时打 WARN，提示手工改动会在下一次推送时被配置源覆盖，
+  避免「界面加的机器人过一阵自己消失」这类只能从日志里找的坑。
 - example：改为 2.0 多实例 + 插件示例（主力 + 备机 `passive`、黑名单先于回声的 `order` 演示）。
 - 测试：新增事件内核行为大套件 `QQBotEventKernelTest`、`QQBotPluginRegistryTest`、`QQBotManagerTest`、
   `MaterialApiTest`、`ChannelApiTest`、`InlineContentTest`，starter 订阅注册器与多实例配置用例同步补齐；
-  全量 `mvn clean test` **208 项**通过（qqbot-sdk 183 + spring-boot-starter 25）。
+  零机器人启动（空清单不挂载、运行期 `manager.add` 生效、手工改动被配置源覆盖）各补一条用例锁定语义；
+  全量 `mvn clean test` **210 项**通过（qqbot-sdk 184 + spring-boot-starter 26）。
 
 ### 修复
 

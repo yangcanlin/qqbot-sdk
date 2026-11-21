@@ -78,6 +78,21 @@ class QQBotManagerTest {
     }
 
     @Test
+    void manualAddIsOverriddenByNextSourcePush() {
+        manager = new QQBotManager();
+        InMemoryQQBotConfigSource source = new InMemoryQQBotConfigSource();
+        source.put(definition("main", false));
+        manager.attach(source);
+
+        manager.add(definition("ui", false));
+        assertTrue(manager.names().contains("ui"), "挂载配置源后仍允许手工加实例");
+
+        source.put(definition("ops", false));
+        assertEquals(List.of("main", "ops"), manager.names(),
+                "配置源是实例清单的唯一真相：手工加的那台不在源里，下一次推送按源同步掉");
+    }
+
+    @Test
     void rebuiltInstanceReplacesTheOldBot() {
         manager = new QQBotManager();
         manager.add(definition("main", false));

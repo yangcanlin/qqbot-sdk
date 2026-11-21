@@ -16,6 +16,9 @@ import java.util.Map;
  * <p>一个应用可以同时跑多台机器人：{@code qqbot.bots.<名字>.*} 每台一段，
  * 没写的字段继承 {@code qqbot.shared.*}，两级都没写则用 SDK 默认值。</p>
  *
+ * <p>{@code qqbot.bots} 也可以整段不写：应用带着零台机器人正常启动，
+ * 之后由管理界面通过 {@code QQBotManager.add(...)} 或数据库配置源动态补进来。</p>
+ *
  * <pre>
  * qqbot:
  *   shared:
@@ -42,7 +45,7 @@ public class QQBotProperties {
     /** 是否装配机器人相关 Bean。 */
     private boolean enabled = true;
 
-    /** 应用就绪后是否把配置源挂到管理器上（挂载即建实例，并按各台 autoStart 连接）。 */
+    /** 应用就绪后是否把配置源挂到管理器上（挂载即建实例，并按各台 autoStart 连接）；{@code qqbot.bots} 为空时跳过挂载。 */
     private boolean attachAtStartup = true;
 
     /**
@@ -142,12 +145,13 @@ public class QQBotProperties {
                 .build();
     }
 
-    /** 启动期校验：实例非空、每台凭证齐全。 */
+    /**
+     * 启动期校验：只核对<b>已配置</b>的每台凭证齐全。
+     *
+     * <p>{@code qqbot.bots} 留空是合法形态：应用可以先不带任何机器人启动，实例在运行期由
+     * {@link cn.meilinkj.qqbot.runtime.QQBotManager#add} 或可变配置源补进来，适合「界面里添加机器人」的托管型系统。</p>
+     */
     public void validate() {
-        if (bots.isEmpty()) {
-            throw new IllegalStateException("qqbot.bots 未配置任何机器人实例；至少配置一段 "
-                    + "qqbot.bots.<名字>.app-id / app-secret，或自行提供 QQBotConfigSource Bean");
-        }
         List<String> missing = new ArrayList<>();
         for (Map.Entry<String, Settings> entry : bots.entrySet()) {
             Effective e = Effective.of(shared, entry.getValue());

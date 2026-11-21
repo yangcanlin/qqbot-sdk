@@ -1,6 +1,6 @@
 ---
 name: qqbot-sdk
-description: 使用 qqbot-sdk（Maven cn.meilinkj.qqbot）进行 QQ 开放平台机器人 Java 开发：事件总线订阅（bus().on / onRaw / intercept / scope）、群聊@回复、单聊 C2C、频道与私信、富媒体图片视频语音文件、素材管理与 Markdown 引图、按钮互动回执、消息撤回与引用、群聊管理（群成员/黑名单/禁言/入群审批/自动审批策略）、频道与子频道管理（增删改子频道/频道成员/身份组与权限/禁言/公告/精华/日程/音频/论坛帖子/接口授权）、自定义菜单与指令面板、单聊流式打字机消息、多机器人实例（QQBotManager + QQBotConfigSource + passive 主备 + 运行期热更新）、功能插件热插拔（QQBotPlugin + QQBotScope）、网关生命周期与错误码判定、Spring Boot 3 接入（qqbot.shared + qqbot.bots.<实例名> 两级配置、@QQBotListener / @QQBotInterceptor / @QQBotLifecycle 注解）。当项目依赖 qqbot-sdk / QQBotClient / QQBotManager / QQBotEventBus，或用户要求开发 QQ 机器人功能、排查收不到消息与回复失败问题时使用。仅支持官方 api-v2 协议，禁止 OneBot / Simbot / NapCat 等非官方协议。
+description: 使用 qqbot-sdk（Maven cn.meilinkj.qqbot）进行 QQ 开放平台机器人 Java 开发：事件总线订阅（bus().on / onRaw / intercept / scope）、群聊@回复、单聊 C2C、频道与私信、富媒体图片视频语音文件、素材管理与 Markdown 引图、按钮互动回执、消息撤回与引用、群聊管理（群成员/黑名单/禁言/入群审批/自动审批策略）、频道与子频道管理（增删改子频道/频道成员/身份组与权限/禁言/公告/精华/日程/音频/论坛帖子/接口授权）、自定义菜单与指令面板、单聊流式打字机消息、多机器人实例（QQBotManager + QQBotConfigSource + passive 主备 + 运行期热更新 + 零实例启动后由界面动态添加）、功能插件热插拔（QQBotPlugin + QQBotScope）、网关生命周期与错误码判定、Spring Boot 3 接入（qqbot.shared + qqbot.bots.<实例名> 两级配置、@QQBotListener / @QQBotInterceptor / @QQBotLifecycle 注解）。当项目依赖 qqbot-sdk / QQBotClient / QQBotManager / QQBotEventBus，或用户要求开发 QQ 机器人功能、排查收不到消息与回复失败问题时使用。仅支持官方 api-v2 协议，禁止 OneBot / Simbot / NapCat 等非官方协议。
 ---
 
 # qqbot-sdk：QQ 机器人 Java 开发
@@ -34,6 +34,9 @@ qqbot-sdk 是严格对齐 QQ 机器人官方开发文档（api-v2）的 Java SDK
    `bus().on(XxxEvent.class)` / `onRaw("事件名")` 收的是**事件**（平台按「事件名 + intents」通过网关推送，无频控概念）。
    `Intents.MESSAGE_AUDIT`、`GROUP_AND_C2C_EVENT` 是 **Intent 名**，不能当事件名写进 `onRaw`；
    事件名是大写下划线形式，如 `GROUP_AT_MESSAGE_CREATE`、`MESSAGE_AUDIT_PASS`。
+8. **实例清单只有一个真相**：挂了 `QQBotConfigSource` 之后，手工 `manager.add/update/remove` 的改动会在下一次
+   推送时被配置源覆盖（SDK 打 WARN）。做「界面动态添加机器人」时二选一：要么不挂配置源、直接手工管理实例，
+   要么让配置源做唯一来源（数据库源写库后推送全量定义，或 `InMemoryQQBotConfigSource.put(...)`），不要混用。
 
 ## 最小骨架（所有功能都从这里起步）
 
@@ -73,7 +76,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 事件总线 | `client.bus()` → `QQBotEventBus` | 订阅、拦截、去重、句柄、统计、诊断（`describe()`） |
 | 分发顺序 | 去重（0 号拦截器）→ 拦截器链 → 处理器 → 原始监听 | 被拦下后，后两级都收不到这条事件 |
 | 实例 | `QQBot`（`client()` / `bus()` / `plugins()` / `status()` / `passive()`） | 一台可启停、可切主备的机器人 |
-| 管理器 | `QQBotManager` + `QQBotConfigSource` | 多实例的增删改与热更新，`sync()` 返回 `Diff` |
+| 管理器 | `QQBotManager` + `QQBotConfigSource` | 多实例的增删改与热更新，`sync()` 返回 `Diff`；不挂源也能零实例起步、界面里动态添加 |
 | 插件 | `QQBotPlugin.bind(QQBotScope)` + `bot.plugins()` | 按功能整体装卸订阅与拦截规则 |
 | Spring | `QQBotManager` Bean + `@QQBotListener` / `@QQBotInterceptor` / `@QQBotLifecycle` | 注解式装配，一个 Bean 合成一个插件 |
 | 生命周期 | `client.onGatewayLifecycle(...)` / `GatewayLifecycleEvent.*` | 连接就绪、重连计划、不可恢复停连、关闭 |
@@ -105,6 +108,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 频道全员/指定/批量禁言、消息频率 | R18 | `client.guildSpeak()`；`mute_seconds` 是字符串秒，解除传 `GuildMuteRequest.UNMUTE` |
 | 频道成员、身份组、子频道权限 | R19 | `guildMember()` / `guildRole()` / `channelPermission()`（权限为十进制位掩码字符串） |
 | 多台机器人、运行期改配置、主备切换 | R20 | `QQBotManager` + `InMemoryQQBotConfigSource`（或自定义 `QQBotConfigSource`）+ `passive` |
+| 启动时不带任何机器人、界面里动态添加 | R9 末段 | `qqbot.bots` 留空 → `manager.add/update/remove`；或提供自定义 `QQBotConfigSource` Bean |
 | 把功能做成可装卸的插件 | R21 | `QQBotPlugin` 的 `id/order/required/bind/onEnable/onDisable` |
 | 顺序、分区串行、待决、句柄、统计 | R22 | `order / partitionByConversation / partitionKey / failClosed / DecisionHandle / QQBotHandle / stats` |
 | 公告、精华、表态、日程、音频、帖子、授权链接 | R23 | `announcement() / pin() / reaction() / schedule() / channelAudio() / thread() / apiPermission()` |

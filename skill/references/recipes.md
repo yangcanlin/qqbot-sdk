@@ -248,7 +248,7 @@ client.group().recallAsync(groupOpenid, messageId).join();
 # application.yml —— app-id/app-secret 用占位符引用环境变量，绝不写明文
 qqbot:
   enabled: true                    # 关掉整套装配
-  attach-at-startup: true          # 应用就绪后把配置源挂到管理器（挂载即建实例，按各自 autoStart 连接）
+  attach-at-startup: true          # 就绪后挂配置源（挂载即建实例，按各自 autoStart 连接）；bots 留空则跳过挂载
   fail-on-unknown-bots: false      # 注解里的实例名不存在时是否让启动失败（默认只告警）
   shared:                          # 全局默认，所有实例共用
     intents: 33554432              # Intents.GROUP_AND_C2C_EVENT 的位值
@@ -288,8 +288,53 @@ public class NotifyService {
 }
 ```
 
-配置缺失时启动即报错，不会连上半个机器人：`qqbot.bots` 一台都没配 → 提示至少配一段
-`qqbot.bots.<名字>.app-id / app-secret`；配了名字但缺凭证 → 列出缺凭证的实例名。
+配了实例名但缺凭证时启动即报错并列出实例名，不会连上半个机器人。
+
+**`qqbot.bots` 一段都不写也是合法形态**：应用带着零台机器人正常启动，此时不挂 properties 配置源，
+实例由管理界面在运行期补进来（`@QQBotListener` 不用为重写——装配监听器会把订阅自动补到新实例上）。
+
+```java
+@RestController
+@RequestMapping("/admin/bots")
+public class BotAdminController {
+
+    private final QQBotManager manager;
+
+    public BotAdminController(QQBotManager manager) {
+        this.manager = manager;
+    }
+
+    /** 界面新增一台：实例建好即按 autoStart 连网关，凭证只从请求参数进来、不要落日志。 */
+    @PostMapping
+    public String add(@RequestParam String name, @RequestParam String appId, @RequestParam String appSecret) {
+        QQBotConfig config = QQBotConfig.builder(appId, appSecret)
+                .intents(Intents.of(Intents.GROUP_AND_C2C_EVENT))
+                .build();
+        manager.add(QQBotDefinition.builder(name, config).build());
+        return manager.describe();
+    }
+
+    /** 改凭证/改参数：同名重建，会先断开旧连接，注意选在低峰期。 */
+    @PutMapping("/{name}")
+    public String update(@PathVariable String name, @RequestParam String appId, @RequestParam String appSecret) {
+        manager.update(QQBotDefinition.builder(name, QQBotConfig.builder(appId, appSecret).build()).build());
+        return manager.get(name).status().name();
+    }
+
+    /** 界面删除一台：断网关并释放实例。 */
+    @DeleteMapping("/{name}")
+    public boolean remove(@PathVariable String name) {
+        return manager.remove(name);
+    }
+}
+```
+
+两种动态管理方式**二选一**，别混用：
+
+- **不挂配置源**（yml 留空 + `manager.add/update/remove`）：手工改动就是最终状态，长期有效；
+- **挂配置源**（yml 里有 `qqbot.bots`，或自定义/内置 `QQBotConfigSource` 推送）：实例清单以配置源为准，
+  手工 `add` 的那台不在源里，下一次推送会被同步掉（SDK 会打 WARN）。数据库型系统应该让源接管，
+  界面保存后写库并推 `definitionsChanged(load())`，见 R20。
 
 ## R10 注解式订阅、拦截、生命周期（starter 专属）
 
@@ -617,6 +662,8 @@ try (QQBotManager manager = new QQBotManager()) {
 - `QQBotDefinition` 判定"变没变"看 `equals`（内含 `QQBotConfig` 全字段），只有真变化的实例会被重建，其余保持连接。
 - 想接数据库/Nacos/配置中心，实现 `QQBotConfigSource.load()` + `onChange(...)`，在配置变化时推送**全量**定义即可。
 - 自定义配置源 Bean 一旦提供，starter 就不再装配基于 `application.yml` 的那个（`@ConditionalOnMissingBean(QQBotConfigSource.class)`）。
+- 只想「先起服务、界面上再加机器人」：不挂配置源就行——`new QQBotManager()` 或 `qqbot.bots` 留空，
+  之后 `manager.add(QQBotDefinition...)`；此时手工改动就是最终状态，不会被同步覆盖（见 R9 的管理接口写法）。
 
 ## R21 功能插件：整装卸、顺序、可停用
 
