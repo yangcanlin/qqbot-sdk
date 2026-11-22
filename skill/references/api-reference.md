@@ -9,7 +9,7 @@
 - **订阅只走事件总线**：`client.bus().on(事件类).register(处理器)`；原始事件名用 `client.bus().onRaw("事件名", d -> ...)`。
 - **接口与事件是两条线**：`client.group()/c2c()/channel()/...` 上的方法是**接口**（主动调用，有频控与权限前提）；`bus().on(事件类)` / `onRaw("事件名")` 收的是**事件**（平台推送，按「事件名 + intents」订阅）。`Intents.GROUP_AND_C2C_EVENT` 这类是 **Intent 名**，不能当事件名写进 `onRaw`；事件名是大写下划线形式，如 `GROUP_AT_MESSAGE_CREATE`、`MESSAGE_AUDIT_PASS`。
 - **事件自带来源实例**：`event.bot()` / `event.botName()`，回复一律写 `event.bot().client()...`，多台机器人不串凭证。`BotEvent.getEventId()`（外层 `id`，被动回复的 `event_id`）与消息体里的 `msg_id` 用途不同，别混用。
-- **网关生命周期**：编程式 `client.onGatewayLifecycle(listener)`；Spring 侧 `@QQBotLifecycle` 订阅 `GatewayLifecycleEvent.Connected / Reconnecting / Fatal / Shutdown`。`Fatal` 之后 SDK 停止重连，修复后需显式 `start()`。
+- **网关生命周期**：编程式 `client.onGatewayLifecycle(listener)`；Spring 侧 `@QQBotLifecycle` 订阅 `GatewayLifecycleEvent.Connected / Reconnecting / Fatal / Shutdown`。`Fatal` 之后 SDK 停止重连，修复后需显式 `start()`。`ResumedEvent` 的官方载荷 `d` 是空字符串（`"d": ""`），**没有字段可读**，判断会话恢复成功请用 `onConnected(sessionId, resumed=true)`。
 - **多实例运行时**：`QQBotManager` + `QQBotConfigSource`，运行期增删改实例，`passive` 做主备。
 - **插件模型**：`QQBotPlugin.bind(QQBotScope)` 声明订阅与拦截，`bot.plugins().register(plugin)` 安装，可整体停用/卸载。
 - **两级配置**：`qqbot.shared.*`（全局默认）+ `qqbot.bots.<实例名>.*`（实例覆盖，优先级更高）。

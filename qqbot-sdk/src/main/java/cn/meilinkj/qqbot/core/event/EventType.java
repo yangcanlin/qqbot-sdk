@@ -156,7 +156,20 @@ public enum EventType {
     }
 
     private static Function<JsonNode, BotEvent> typed(Class<? extends BotEvent> clazz) {
-        return d -> JsonUtil.fromJson(d == null ? JsonUtil.mapper().createObjectNode() : d, clazz);
+        return d -> JsonUtil.fromJson(objectOrEmpty(d), clazz);
+    }
+
+    /**
+     * 官方「恢复登录态 Session」一节里 {@code RESUMED} 的 {@code d} 是空字符串（{@code "d": ""}），
+     * 表示无事件内容；缺失/null 同义。这类载荷按空对象构造，事件照常分发，原始 {@code d} 由
+     * {@code BotEvent.getRaw()} 保留。数组、数字、非空字符串等**结构不符仍交给 Jackson 失败**，
+     * 由 {@code QQBotEventBus} 计成丢弃，避免把畸形事件当成空字段事件送给业务。
+     */
+    private static JsonNode objectOrEmpty(JsonNode d) {
+        if (d == null || d.isNull() || d.isMissingNode() || (d.isTextual() && d.asText().isEmpty())) {
+            return JsonUtil.mapper().createObjectNode();
+        }
+        return d;
     }
 
     private static Function<JsonNode, BotEvent> generic() {

@@ -1,14 +1,28 @@
 # Changelog
 
-> 最后修改时间：2026-11-23 00:06:06
+> 最后修改时间：2026-11-23 01:21:21
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [2.0.1] - 未发布
 
-> 对齐官方 [`api-v2` 更新记录 20261117](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)。
-> **只有文档、javadoc 与技能包措辞变更，接口与行为完全不变**，1.x/2.0.x 工程可直接升级。
+> 对齐官方 [`api-v2` 更新记录 20261117](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)，并修复 `RESUMED` 事件构造缺陷。
+> 无破坏性变更，接口签名与配置项完全不变，1.x/2.0.x 工程可直接升级。
+> 全量 `mvn clean test` **213 项**通过（qqbot-sdk 187 + spring-boot-starter 26）。
+
+### 修复
+
+- **`RESUMED` 事件永远收不到**：官方在「恢复登录态 Session」一节规定 Resume 成功后的
+  `d` 是**空字符串**（`{"op":0,"s":2002,"t":"RESUMED","d":""}`），而 `EventType` 的强类型工厂此前只兜
+  `d == null`，空串直接交给 Jackson 反序列化 → 抛 `QQBotException: JSON 反序列化失败: ResumedEvent`。
+  现象是每次断线重连恢复成功都刷一条 ERROR、事件被丢弃并计入 `dropped`（运维侧 `dropped > 0` 会被当成
+  「正在丢用户消息」而误报），订阅 `ResumedEvent` 的代码永远不触发。
+  现在「缺失 / `null` / 空字符串」一律按无事件内容构造空对象，事件照常分发（原始 `d` 仍由
+  `BotEvent.getRaw()` 保留）。**结构不符的载荷（数组、数字、非空字符串）仍按畸形事件丢弃并计数**，
+  不会伪装成字段全空的假事件送给业务。
+  网关生命周期回调不受本缺陷影响：`onConnected(sessionId, true)` 走 `GatewayClient` 自身分支，在事件总线之前。
+  已发布的 **1.0.0 / 1.1.0 同样存在此缺陷**（Central 构件不可改动，需升级至 2.0.1 才修复）。
 
 ### 变更（文档）
 

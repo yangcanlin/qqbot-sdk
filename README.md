@@ -10,7 +10,7 @@
 - **管理能力**：群聊管理（群信息与成员 / 黑名单 / 禁言 / 入群申请审批 / 自动审批策略）、频道管理（子频道增删改查、频道成员、身份组与子频道权限、发言禁言、公告、精华消息、日程、音频麦位、论坛帖子、接口授权）、机器人信息（详情 / 频道列表 / 群内状态 / 分享链接）、自定义菜单与指令面板、表情表态
 - **事件与网关**：58 个官方事件名全覆盖（强类型事件 + `GenericEvent` / `onRaw` 兜底）；AccessToken 自动刷新，网关心跳 / 指数退避重连 / 会话 Resume，配置类与不可恢复关闭码可判定，凭证永久错误自动停连并回调生命周期
 - **运行时**：事件总线 `client.bus()` 统一入口——顺序、拦截器与 `Decision`、按会话分区串行、待决超时、去重、句柄与统计；`QQBotManager` + `QQBotConfigSource` 管多台机器人并支持运行期热更新与 `passive` 主备，配置留空即零实例启动、机器人由管理界面在运行期动态增删；`QQBotPlugin` 把一组订阅与拦截规则做成可装卸插件
-- **工程化**：Java 17+，轻量依赖（Jackson + OkHttp + Java-WebSocket + SLF4J），core 与 api 合并为**单一构件**；同步方法按需提供 `xxxAsync` 异步版；Spring Boot 3 Starter 支持两级配置与注解式 `@QQBotListener` / `@QQBotInterceptor` / `@QQBotLifecycle`；210 项单元测试，Apache License 2.0
+- **工程化**：Java 17+，轻量依赖（Jackson + OkHttp + Java-WebSocket + SLF4J），core 与 api 合并为**单一构件**；同步方法按需提供 `xxxAsync` 异步版；Spring Boot 3 Starter 支持两级配置与注解式 `@QQBotListener` / `@QQBotInterceptor` / `@QQBotLifecycle`；213 项单元测试，Apache License 2.0
 
 ## 安装
 

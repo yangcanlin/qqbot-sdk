@@ -1,12 +1,18 @@
 package cn.meilinkj.qqbot.core.gateway;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import cn.meilinkj.qqbot.core.event.EventType;
+import cn.meilinkj.qqbot.core.event.lifecycle.ReadyEvent;
+import cn.meilinkj.qqbot.core.event.lifecycle.ResumedEvent;
+import cn.meilinkj.qqbot.core.exception.QQBotException;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -112,5 +118,29 @@ class ProtocolTest {
         assertEquals(1, p.getD().get("x").asInt());
         assertEquals(7L, p.getS());
         assertEquals("GROUP_AT_MESSAGE_CREATE", p.getT());
+    }
+
+    /** 官方「恢复登录态 Session」一节：RESUMED 的 d 是空字符串，不是对象，强类型构造不得失败。 */
+    @Test
+    void resumedEventAcceptsEmptyStringPayload() {
+        Payload p = Payload.parse("{\"op\":0,\"s\":2002,\"t\":\"RESUMED\",\"d\":\"\"}");
+        assertEquals("", p.getD().asText());
+        assertInstanceOf(ResumedEvent.class, EventType.RESUMED.create(p.getD()));
+        assertInstanceOf(ResumedEvent.class, EventType.RESUMED.create(null));
+        assertInstanceOf(ResumedEvent.class, EventType.RESUMED.create(JsonUtil.tree("\"\"")));
+    }
+
+    /** 放宽只针对「空串=无内容」：数组这类结构不符必须继续失败，由总线计成丢弃而非送空事件给业务。 */
+    @Test
+    void malformedObjectPayloadStillFailsTypedConstruction() {
+        assertThrows(QQBotException.class, () -> EventType.RESUMED.create(JsonUtil.tree("[1,2,3]")));
+        assertThrows(QQBotException.class, () -> EventType.RESUMED.create(JsonUtil.tree("123")));
+    }
+
+    @Test
+    void readyEventStillReadsObjectPayload() {
+        Payload p = Payload.parse("{\"op\":0,\"s\":1,\"t\":\"READY\",\"d\":{\"session_id\":\"S1\",\"version\":1}}");
+        ReadyEvent event = assertInstanceOf(ReadyEvent.class, EventType.READY.create(p.getD()));
+        assertEquals("S1", event.getSessionId());
     }
 }
