@@ -1,9 +1,28 @@
 # Changelog
 
-> 最后修改时间：2026-11-22 03:18:32
+> 最后修改时间：2026-11-23 00:06:06
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [2.0.1] - 未发布
+
+> 对齐官方 [`api-v2` 更新记录 20261117](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)。
+> **只有文档、javadoc 与技能包措辞变更，接口与行为完全不变**，1.x/2.0.x 工程可直接升级。
+
+### 变更（文档）
+
+- **群聊被动回复时效**：`msg_id` 有效期由 **5 分钟**更正为 **60 分钟**（2026-11-17 起官方放宽）；
+  同一 `msg_id` 回复次数补充「机器人开发者为该群群主或管理员时由 5 次放宽到 **50 次**」。
+  涉及 `GroupApi` 类与方法的 javadoc。
+- **群消息 `msg_id` 私聊回复**：`C2CApi.replyText(...)` 明确支持传入**群消息**的 `d.id`，即私聊回复该群消息的
+  发送者（2026-11-17 起支持）。补充三条约束：需好友关系、时效与次数按**群聊**规则计算、**与群内回复共用次数上限**。
+  `GroupApi` 与 `C2CApi` 双向交叉说明，`skill/references/recipes.md` 新增对应配方。
+- **去重 TTL 的理由更正**：`QQBotConfig.dedupeTtlMs` 与 `QQBotDedupe` 原注释称「与被动回复窗口对齐」，
+  实际它覆盖的是**网关 `RESUME` 补发**造成重复投递的时间窗，与回复时效无关。**默认值仍为 300 秒不变**，
+  不因群聊窗口放宽到 60 分钟而调整。
+- AI 技能包：`SKILL.md` 规则表补充上述两条；`api-reference.md` 由 `scripts/gen-api-reference.py` 重新生成，
+  标题版本号改为自动取自根 `pom.xml`（不再需要手改），并新增「被动回复时效」约定条目。
 
 ## [2.0.0] - 未发布
 

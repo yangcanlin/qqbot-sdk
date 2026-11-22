@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成 skill/references/api-reference.md（SDK 2.0.0）。
+"""生成 skill/references/api-reference.md（标题版本号取自根 pom）。
 原则：所有签名、路径、频控、默认值一律从源码文本抽取，脚本不补任何"看起来应该如此"的内容。"""
 import os
 import re
@@ -14,6 +14,15 @@ METHOD_RE = re.compile(r"^\s+public\s+(?:static\s+)?(?:final\s+)?(?:synchronized
 ANY_PUBLIC = re.compile(r"^\s+public\s+")
 IFACE_METHOD = re.compile(r"^\s{4}(?:default\s+|static\s+)?([A-Za-z][\w<>.,?\s\[\]]*?)\s+(\w+)\(([^)]*)\)\s*(?:throws [\w.,\s]+)?[;{]\s*$")
 IFACE_SKIP = ("return", "else", "if", "for", "while", "throw", "new", "try", "super", "this")
+
+
+def sdk_version(root):
+    """从根 pom 读当前版本，标题里的版本号跟着 pom 走，不用手改。"""
+    for line in open(os.path.join(root, "pom.xml"), encoding="utf-8"):
+        m = re.match(r"\s*<version>([\w.\-]+)</version>", line)
+        if m:
+            return m.group(1)
+    return "x.y.z"
 
 
 def read(rel):
@@ -158,7 +167,7 @@ for ret, name, args, doc in methods(f"qqbot-sdk/src/main/java/cn/meilinkj/qqbot/
     if args == "" and ret.endswith("Api"):
         client_acc[ret] = name
 
-W("# qqbot-sdk 2.0.0 API 速查")
+W("# qqbot-sdk %s API 速查" % sdk_version(ROOT))
 W("")
 W("本页由 `python3 scripts/gen-api-reference.py . > skill/references/api-reference.md` 从 `qqbot-sdk` 与 starter 源码机械抽取：")
 W("方法签名、官方 path、频控数字、配置默认值都来自源码文本本身，脚本不补任何推测内容。")
@@ -176,6 +185,11 @@ W("- **两级配置**：`qqbot.shared.*`（全局默认）+ `qqbot.bots.<实例�
 W("- **注解式订阅**：`@QQBotListener`（事件类型取方法参数）与 `@QQBotInterceptor`（返回 `Decision`）。")
 W("- **异步版按需存在**：只有下方标注 `+async` 的同步方法才有 `CompletableFuture<T> xxxAsync(同参数)`，"
   "上传、`replyText` 这类便捷方法没有异步版，别凭空调 `xxxAsync`。")
+W("- **被动回复时效**：群聊 msg_id 自 2026-11-17 起 **60 分钟**内有效（原 5 分钟），同一 msg_id 最多回复 **5 次**、"
+  "机器人开发者是该群群主或管理员时放宽到 **50 次**；单聊 msg_id 60 分钟内有效、最多 **4 次**。"
+  "**群消息的 msg_id 也能传给 `client.c2c().replyText(userOpenid, msgId, text)` 私聊回复发送者**（要求双方是好友），"
+  "有效期与次数按群消息规则算且**与群内回复共用上限**。`replyText` 内部按 msg_id 自动递增 `msg_seq`；"
+  "过期、超次数、无权限一律抛 `ApiException`（带平台错误码与 `traceId`）。")
 W("")
 W("## 零、依赖与入口")
 W("")

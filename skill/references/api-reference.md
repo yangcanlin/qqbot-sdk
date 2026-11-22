@@ -1,4 +1,4 @@
-# qqbot-sdk 2.0.0 API 速查
+# qqbot-sdk 2.0.1 API 速查
 
 本页由 `python3 scripts/gen-api-reference.py . > skill/references/api-reference.md` 从 `qqbot-sdk` 与 starter 源码机械抽取：
 方法签名、官方 path、频控数字、配置默认值都来自源码文本本身，脚本不补任何推测内容。
@@ -15,6 +15,7 @@
 - **两级配置**：`qqbot.shared.*`（全局默认）+ `qqbot.bots.<实例名>.*`（实例覆盖，优先级更高）。
 - **注解式订阅**：`@QQBotListener`（事件类型取方法参数）与 `@QQBotInterceptor`（返回 `Decision`）。
 - **异步版按需存在**：只有下方标注 `+async` 的同步方法才有 `CompletableFuture<T> xxxAsync(同参数)`，上传、`replyText` 这类便捷方法没有异步版，别凭空调 `xxxAsync`。
+- **被动回复时效**：群聊 msg_id 自 2026-11-17 起 **60 分钟**内有效（原 5 分钟），同一 msg_id 最多回复 **5 次**、机器人开发者是该群群主或管理员时放宽到 **50 次**；单聊 msg_id 60 分钟内有效、最多 **4 次**。**群消息的 msg_id 也能传给 `client.c2c().replyText(userOpenid, msgId, text)` 私聊回复发送者**（要求双方是好友），有效期与次数按群消息规则算且**与群内回复共用上限**。`replyText` 内部按 msg_id 自动递增 `msg_seq`；过期、超次数、无权限一律抛 `ApiException`（带平台错误码与 `traceId`）。
 
 ## 零、依赖与入口
 
@@ -72,7 +73,7 @@
 
 - `SendMessageResponse sendMessage(String groupOpenid, MessageRequest request)` `+async` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）；100 QPS。 完整请求体，支持文本/Markdown/富媒体/卡片/键盘。
 - `SendMessageResponse sendText(String groupOpenid, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）主动文本消息。
-- `SendMessageResponse replyText(String groupOpenid, String msgId, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 5 次）。 msgId 来自 GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE 事件的 d.id。
+- `SendMessageResponse replyText(String groupOpenid, String msgId, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）被动回复，自动分配递增 msg_seq （同一 msg_id 最多 5 次，机器人开发者是该群群主或管理员时 50 次；60 分钟内有效）。 msgId 来自 GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE 事件的 d.id。
 - `SendMessageResponse sendImageByUrl(String groupOpenid, String imageUrl)` —— 官方：POST files + POST messages（上传群聊富媒体并发送图片消息，file_type=1）一步完成。
 - `void recall(String groupOpenid, String messageId)` `+async` —— 官方：DELETE /v2/groups/{group_openid}/messages/{message_id}（撤回群聊消息）；10 QPS，仅支持 2 分钟内；管理员机器人可撤回群成员消息。
 - `MediaUploadResponse uploadMedia(String groupOpenid, MediaUploadRequest request)` —— 官方：POST /v2/groups/{group_openid}/files（群聊上传富媒体）；50 QPS。URL 方式或携带 upload_id 分片合并。
@@ -107,7 +108,7 @@
 
 - `SendMessageResponse sendMessage(String userOpenid, MessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）；100 QPS。完整请求体。
 - `SendMessageResponse sendText(String userOpenid, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）主动文本消息。
-- `SendMessageResponse replyText(String userOpenid, String msgId, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 4 次）。 msgId 来自 C2C_MESSAGE_CREATE 事件的 d.id。
+- `SendMessageResponse replyText(String userOpenid, String msgId, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 4 次）。 msgId 来自 C2C_MESSAGE_CREATE 事件的 d.id；传入群消息的 d.id 即为「私聊回复群消息发送者」 （2026-11-17 起支持，要求好友关系，次数与群内回复共用上限）。
 - `void sendInputNotify(String userOpenid, int seconds)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 input_notify 能力，msg_type=6），展示 seconds 秒（1~60）。
 - `SendMessageResponse sendWakeupText(String userOpenid, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 is_wakeup=true 互动召回），与被动回复参数互斥。
 - `StreamMessageResponse sendStream(String userOpenid, StreamMessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/stream_messages（流式发送单聊消息）；50 QPS。 首片不传 stream_msg_id，响应里的 id 即 stream_msg_id，后续分片携带它并把 index 递增；结束时把 input_state 置 10。 常见错误码：40007（replace 模式下改动了已下发前缀）、50002（频率限制）。

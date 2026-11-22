@@ -47,7 +47,8 @@ client.bus().on(GroupAtMessageCreateEvent.class)
         .partitionByConversation()                       // 同一个群严格串行，不同群互不阻塞
         .register(event -> {
             String answer = handle(event.getContent());
-            // 【接口】被动回复：msg_id 取事件里的 d.id，同一条消息最多回复 5 次，msg_seq 由 SDK 递增
+            // 【接口】被动回复：msg_id 取事件里的 d.id，60 分钟内同一 msg_id 最多回复 5 次
+            //（机器人开发者是该群群主或管理员时放宽到 50 次），msg_seq 由 SDK 递增
             client.group().replyText(event.getGroupOpenid(), event.getId(), answer);
         });
 
@@ -78,7 +79,7 @@ String content = "【公告】" + InlineContent.atEveryone() + " 今晚例会"
 client.group().sendText(groupOpenid, content);
 ```
 
-## R2 单聊：回复 / 输入中 / 唤醒 / 用户信息
+## R2 单聊：回复 / 输入中 / 唤醒 / 用户信息 / 群消息私聊回复
 
 ```java
 // 【事件】C2C_MESSAGE_CREATE
@@ -96,6 +97,16 @@ client.c2c().sendWakeupText(userOpenid, "回来聊聊？");
 // 【接口】用户基本信息，GET /v2/users/{user_openid}/info，10 QPS；非好友关系返回 err_code=40184001
 UserInfo user = client.c2c().getUserInfo(userOpenid);
 log.info("用户={} 允许主动消息={}", user.getUsername(), user.getAllowProactiveMsg());
+
+// 【接口】用群消息的 msg_id 私聊回复发送者（2026-11-17 起支持）：要求该用户与机器人是好友关系。
+// 时效与次数按群消息规则算（60 分钟、同一 msg_id 5 次，群主/管理员场景 50 次），且与群内回复共用上限，
+// 所以同一条群消息别既在群里回、又私聊回一遍——两边加起来才是那几次的额度。
+client.bus().on(GroupAtMessageCreateEvent.class).register(event -> {
+    String asker = event.getAuthor().getUserOpenid();
+    if (asker != null) {
+        client.c2c().replyText(asker, event.getId(), "关于你在群里问的问题，私聊说……");
+    }
+});
 
 // 【事件】好友添加成功后打招呼（FRIEND_ADD / FRIEND_DEL 同族）
 client.bus().on(FriendAddEvent.class)

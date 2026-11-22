@@ -26,7 +26,11 @@ import java.util.concurrent.CompletableFuture;
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_files.post.html">文档</a></li>
  * </ul>
  *
- * <p>被动回复：群聊 msg_id 5 分钟内有效，最多回复 5 次；主动消息消耗主动额度。</p>
+ * <p>被动回复：群聊 msg_id 自 2026-11-17 起 <b>60 分钟</b>内有效（原 5 分钟），同一 msg_id 最多回复 5 次，
+ * 机器人开发者为该群群主或管理员时放宽到 50 次；主动消息消耗主动额度。</p>
+ *
+ * <p>该 msg_id 同样可用于单聊接口（{@link C2CApi#replyText}）私聊回复消息发送者，要求双方是好友关系，
+ * 有效期与次数按群消息规则计算且<b>与群内回复共用上限</b>。</p>
  */
 public class GroupApi {
 
@@ -67,7 +71,8 @@ public class GroupApi {
     }
 
     /**
-     * 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 5 次）。
+     * 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）被动回复，自动分配递增 msg_seq
+     * （同一 msg_id 最多 5 次，机器人开发者是该群群主或管理员时 50 次；60 分钟内有效）。
      * msgId 来自 GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE 事件的 d.id。
      */
     public SendMessageResponse replyText(String groupOpenid, String msgId, String content) {

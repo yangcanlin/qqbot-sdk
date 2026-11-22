@@ -36,6 +36,10 @@ import java.util.concurrent.CompletableFuture;
  *
  * <p>被动回复：单聊 msg_id 60 分钟内有效，最多回复 4 次。
  * 单聊独有能力：输入中状态（msg_type=6）、互动召回（is_wakeup，与 msg_id/event_id 互斥）。</p>
+ *
+ * <p><b>群消息的 msg_id 也能用于本接口做单聊被动回复</b>（2026-11-17 起）：私聊回复该群消息的发送者，
+ * 要求双方是好友关系；有效期与次数按群消息规则计算（60 分钟、同一 msg_id 5 次，机器人开发者是该群
+ * 群主或管理员时放宽到 50 次），且<b>与群内回复共用次数上限</b>。</p>
  */
 public class C2CApi {
 
@@ -76,7 +80,8 @@ public class C2CApi {
 
     /**
      * 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 4 次）。
-     * msgId 来自 C2C_MESSAGE_CREATE 事件的 d.id。
+     * msgId 来自 C2C_MESSAGE_CREATE 事件的 d.id；传入群消息的 d.id 即为「私聊回复群消息发送者」
+     * （2026-11-17 起支持，要求好友关系，次数与群内回复共用上限）。
      */
     public SendMessageResponse replyText(String userOpenid, String msgId, String content) {
         Objects.requireNonNull(msgId, "msgId 不能为空");

@@ -149,7 +149,7 @@ public final class QQBotConfig {
         return dedupeMaxEntries;
     }
 
-    /** 去重记录存活时间，与平台被动回复 5 分钟窗口对齐。 */
+    /** 去重记录存活时间，默认 5 分钟：覆盖网关 Resume 补发造成重复投递的时间窗，与被动回复时效无关。 */
     public long getDedupeTtlMs() {
         return dedupeTtlMs;
     }

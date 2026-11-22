@@ -30,7 +30,7 @@ public class MessageRequest {
     @JsonProperty("keyboard")
     private Keyboard keyboard;
 
-    /** 被动回复的消息 ID（事件 d.id），群 5 分钟/单聊 60 分钟内有效 */
+    /** 被动回复的消息 ID（事件 d.id），群聊与单聊均 60 分钟内有效 */
     @JsonProperty("msg_id")
     private String msgId;
 

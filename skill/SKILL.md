@@ -12,7 +12,7 @@ qqbot-sdk 是严格对齐 QQ 机器人官方开发文档（api-v2）的 Java SDK
 自定义菜单与指令面板、素材管理、单聊流式输出等接口；2.0 另提供事件总线（顺序、拦截、分区串行、待决判定）、
 多机器人实例与动态配置、功能插件热插拔三套运行时能力。本 Skill 给出真实签名、任务模板与平台规则，避免凭记忆臆造 API。
 
-- **技能包版本**：`2.0.0`（对应 SDK `2.0.0` 的接口形态）
+- **技能包版本**：`2.0.1`（对应 SDK `2.0.1` 的接口形态）
 - 构件：`cn.meilinkj.qqbot:qqbot-sdk`（core 与 api 同一坐标，Java 17+），版本参考 Maven 仓库最新版本
 - Spring Boot 3.x：`cn.meilinkj.qqbot:qqbot-sdk-spring-boot-starter`
 - 主仓库：<https://gitee.com/meilinkj/qqbot-sdk>；详细文档：<https://gitee.com/meilinkj/qqbot-sdk/wikis>
@@ -89,7 +89,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 |---|---|---|
 | 第一个能跑的机器人 | R0 | `QQBotConfig.builder` → `new QQBotClient(config)` → `bus().on(...)` → `start()` |
 | 群聊被@后回复、主动推公告、挂按钮 | R1 | `bus().on(GroupAtMessageCreateEvent.class)`；`group().replyText / sendText / sendMessage` |
-| 私聊问答、输入中提示、唤醒消息 | R2 | `bus().on(C2CMessageCreateEvent.class)`；`c2c().replyText / sendInputNotify / sendWakeupText / getUserInfo` |
+| 私聊问答、输入中提示、唤醒消息、拿群消息 msg_id 私聊回复 | R2 | `bus().on(C2CMessageCreateEvent.class)`；`c2c().replyText / sendInputNotify / sendWakeupText / getUserInfo` |
 | 发图片/视频/语音/文件 | R3 | `group().sendImageByUrl / uploadMedia / uploadBinary / uploadChunked / uploadFile` → `MessageRequest.media(fileInfo)` |
 | Markdown、官方模板、图文卡片、素材引图 | R4 | `MessageMarkdown.ofContent` / `setTemplateId+setParams`、`material().uploadImage` + `markdownImage` |
 | 按钮点击回执 | R5 | `bus().on(InteractionCreateEvent.class)` → `interaction().respondSuccess(id)` |
@@ -120,7 +120,8 @@ try (QQBotClient client = new QQBotClient(config)) {
 
 | 规则 | 数值 |
 |---|---|
-| 群聊被动回复 | msg_id 5 分钟内有效，同一 msg_id 最多 5 次，msg_seq 递增（`replyText` 自动处理） |
+| 群聊被动回复 | msg_id **60 分钟**内有效（2026-11-17 起，原 5 分钟），同一 msg_id 最多 5 次、机器人开发者是该群群主或管理员时放宽到 **50 次**，msg_seq 递增（`replyText` 自动处理） |
+| 群消息私聊回复 | 群消息的 msg_id 直接传给 `client.c2c().replyText(发送者 user_openid, 群消息 d.id, 文本)`（2026-11-17 起），要求互为好友；时效与次数按群规则算，且**与群内回复共用上限** |
 | 单聊被动回复 | msg_id 60 分钟内有效，最多 4 次 |
 | 撤回时限 | 发送后 2 分钟内；管理员机器人可撤回群成员消息 |
 | 群/单聊发消息 | 平台侧 100 QPS；撤回 10 QPS；素材上传 50 QPS；互动回执 50 QPS |
