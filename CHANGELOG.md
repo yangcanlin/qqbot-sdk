@@ -1,12 +1,14 @@
 # Changelog
 
-> 最后修改时间：2026-11-23 01:21:21
+> 最后修改时间：2026-11-23 03:53:56
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [2.0.1] - 未发布
+## [2.0.1] - 2026-11-23
 
+> **已发布到 Maven Central**（`cn.meilinkj.qqbot`：`qqbot-sdk` 与 `qqbot-sdk-spring-boot-starter`，含 sources/javadoc/签名；
+> `qqbot-sdk-example` 不发布）。这是 2.0 线的首个公开发布，旧坐标 `qqbot-sdk-core` / `qqbot-sdk-api` 停留在 1.1.0 不再更新。
 > 对齐官方 [`api-v2` 更新记录 20261117](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)，并修复 `RESUMED` 事件构造缺陷。
 > 无破坏性变更，接口签名与配置项完全不变，1.x/2.0.x 工程可直接升级。
 > 全量 `mvn clean test` **213 项**通过（qqbot-sdk 187 + spring-boot-starter 26）。
@@ -38,7 +40,7 @@
 - AI 技能包：`SKILL.md` 规则表补充上述两条；`api-reference.md` 由 `scripts/gen-api-reference.py` 重新生成，
   标题版本号改为自动取自根 `pom.xml`（不再需要手改），并新增「被动回复时效」约定条目。
 
-## [2.0.0] - 未发布
+## [2.0.0] - 未单独发布（变更全部并入 2.0.1）
 
 > **2.0.0 是全新基线，与 1.x 不兼容。** 构件形态、事件订阅入口与机器人实例模型全部重新设计，
 > 不提供兼容层，也不保留 1.x 的方法别名。1.x 工程升级需按下面「破坏性变更」逐条改写代码；
