@@ -1,7 +1,7 @@
 package cn.meilinkj.qqbot.core.model;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 结构化卡片消息数据（接收方向）。

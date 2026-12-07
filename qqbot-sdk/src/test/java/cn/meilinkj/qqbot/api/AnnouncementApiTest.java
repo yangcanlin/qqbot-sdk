@@ -6,7 +6,7 @@ import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.auth.AccessTokenManager;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;

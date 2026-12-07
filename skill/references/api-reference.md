@@ -1,4 +1,4 @@
-# qqbot-sdk 2.0.1 API 速查
+# qqbot-sdk 2.0.2 API 速查
 
 本页由 `python3 scripts/gen-api-reference.py . > skill/references/api-reference.md` 从 `qqbot-sdk` 与 starter 源码机械抽取：
 方法签名、官方 path、频控数字、配置默认值都来自源码文本本身，脚本不补任何推测内容。
@@ -75,7 +75,7 @@
 - `SendMessageResponse sendText(String groupOpenid, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）主动文本消息。
 - `SendMessageResponse replyText(String groupOpenid, String msgId, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）被动回复，自动分配递增 msg_seq （同一 msg_id 最多 5 次，机器人开发者是该群群主或管理员时 50 次；60 分钟内有效）。 msgId 来自 GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE 事件的 d.id。
 - `SendMessageResponse sendImageByUrl(String groupOpenid, String imageUrl)` —— 官方：POST files + POST messages（上传群聊富媒体并发送图片消息，file_type=1）一步完成。
-- `void recall(String groupOpenid, String messageId)` `+async` —— 官方：DELETE /v2/groups/{group_openid}/messages/{message_id}（撤回群聊消息）；10 QPS，仅支持 2 分钟内；管理员机器人可撤回群成员消息。
+- `void recall(String groupOpenid, String messageId)` `+async` —— 官方：DELETE /v2/groups/{group_openid}/messages/{message_id}（撤回群聊消息）；10 QPS，仅支持 2 分钟内；管理员机器人可撤回群成员消息。 文档 失败以 `ApiException` 抛出，官方错误码（2026-11-27 起区分两种「已撤回」场景）： `40061001` 请求参数无效、`40062003` 无操作权限、`40064004` 已超出撤回时限 （`ApiException#isRecallWindowExceeded()`）、`40064009` 消息已被 其他成员 撤回 （`ApiException#isRecalledByOtherMember()`）、`40064010` 消息已被 本机器人 撤回不可重复操作 （`ApiException#isAlreadyRecalledByBot()`）、`50065001` 撤回失败可重试。
 - `MediaUploadResponse uploadMedia(String groupOpenid, MediaUploadRequest request)` —— 官方：POST /v2/groups/{group_openid}/files（群聊上传富媒体）；50 QPS。URL 方式或携带 upload_id 分片合并。
 - `MediaUploadResponse uploadBinary(String groupOpenid, int fileType, String fileName, byte[] data)` —— 官方：POST /v2/groups/{group_openid}/files（群聊上传富媒体）二进制直传方式（≤5MB）。
 - `MediaUploadResponse uploadChunked(String groupOpenid, int fileType, String fileName, byte[] data)` —— 官方：POST /v2/groups/{group_openid}/files（群聊上传富媒体）分片上传方式（大文件推荐）。
@@ -735,6 +735,9 @@
 - `String getRawBody()`
 - `boolean isPendingAudit()` —— 304023/304024：推送/回复消息异步调用成功，等待人工审核（HTTP 201/202）。 见 发送子频道消息-错误码
 - `boolean isRateLimited()` —— 429：频率限制。
+- `boolean isRecalledByOtherMember()` —— 40064009：撤回的群消息已被**其他成员**撤回。 官方自 2026-11-27 起用独立错误码区分「已被其他成员撤回」与「已被本机器人撤回」， 见 撤回群聊消息-错误码
+- `boolean isAlreadyRecalledByBot()` —— 40064010：群消息已被本机器人撤回，无法重复操作。判断口径同 `#isRecalledByOtherMember()`。
+- `boolean isRecallWindowExceeded()` —— 40064004：已超出群消息撤回时限（消息发送超过 2 分钟）。
 
 ### QQBotAuthException
 

@@ -1,6 +1,6 @@
 package cn.meilinkj.qqbot.core.http;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.auth.AccessTokenManager;
 import cn.meilinkj.qqbot.core.exception.ApiException;
@@ -177,9 +177,11 @@ public class HttpApiClient {
         JsonNode node = request == null
                 ? JsonUtil.mapper().createObjectNode()
                 : JsonUtil.mapper().valueToTree(request);
-        node.fields().forEachRemaining(field -> form.addFormDataPart(field.getKey(),
-                field.getValue().isObject() || field.getValue().isArray()
-                        ? field.getValue().toString() : field.getValue().asText()));
+        for (var field : node.properties()) {
+            JsonNode value = field.getValue();
+            form.addFormDataPart(field.getKey(), value.isObject() || value.isArray()
+                    ? value.toString() : value.asText());
+        }
         if (filePartName != null) {
             form.addFormDataPart(filePartName, fileName,
                     RequestBody.create(fileData, MediaType.get("application/octet-stream")));

@@ -3,7 +3,7 @@ package cn.meilinkj.qqbot.core.event;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.gateway.Payload;
 import cn.meilinkj.qqbot.runtime.QQBot;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 

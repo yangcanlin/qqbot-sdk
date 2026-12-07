@@ -1,6 +1,6 @@
 package cn.meilinkj.qqbot.core.event;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.event.friend.FriendDelEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupJoinRequestEvent;

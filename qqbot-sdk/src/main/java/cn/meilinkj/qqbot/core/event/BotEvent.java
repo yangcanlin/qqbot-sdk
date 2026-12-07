@@ -2,7 +2,7 @@ package cn.meilinkj.qqbot.core.event;
 
 import cn.meilinkj.qqbot.runtime.QQBot;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 /**
  * 所有事件的基类，携带 Payload 外层元数据（id/s/t）、原始 d 节点与来源机器人实例。

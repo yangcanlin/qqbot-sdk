@@ -1,7 +1,7 @@
 package cn.meilinkj.qqbot.api;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.api.request.GuildMemberDeleteRequest;
 import cn.meilinkj.qqbot.core.model.channel.Member;
 import cn.meilinkj.qqbot.api.response.Page;

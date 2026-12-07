@@ -1,6 +1,6 @@
 package cn.meilinkj.qqbot.core.auth;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.exception.QQBotAuthException;
 import cn.meilinkj.qqbot.core.exception.QQBotException;

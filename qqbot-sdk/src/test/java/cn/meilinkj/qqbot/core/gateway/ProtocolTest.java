@@ -1,6 +1,6 @@
 package cn.meilinkj.qqbot.core.gateway;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.event.EventType;
 import cn.meilinkj.qqbot.core.event.lifecycle.ReadyEvent;
 import cn.meilinkj.qqbot.core.event.lifecycle.ResumedEvent;

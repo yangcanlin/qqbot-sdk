@@ -11,8 +11,8 @@ import cn.meilinkj.qqbot.api.response.VersionResponse;
 import cn.meilinkj.qqbot.api.support.Paging;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
 import java.util.Objects;

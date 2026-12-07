@@ -16,11 +16,12 @@ import java.io.IOException;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * HTTP 客户端测试：鉴权头、错误码解析、429 重试、401 自动刷新、201 等待审核。
+ * HTTP 客户端测试：鉴权头、错误码解析、429 重试、401 自动刷新、201 等待审核、群消息撤回错误码区分。
  * 错误结构见 https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html
  */
 class HttpApiClientTest {
@@ -61,7 +62,7 @@ class HttpApiClientTest {
         server.enqueue(new MockResponse().setBody("{\"id\":\"MSG1\",\"timestamp\":\"2024-02-20T14:33:47+08:00\"}"));
 
         var node = http.post("/v2/groups/G1/messages", Map.of("msg_type", 0, "content", "hi"),
-                com.fasterxml.jackson.databind.JsonNode.class);
+                tools.jackson.databind.JsonNode.class);
         assertEquals("MSG1", node.get("id").asText());
 
         server.takeRequest(); // token
@@ -98,6 +99,29 @@ class HttpApiClientTest {
         ApiException ex = assertThrows(ApiException.class,
                 () -> http.post("/v2/groups/G1/messages", Map.of(), Void.class));
         assertTrue(ex.isPendingAudit());
+    }
+
+    @Test
+    void distinguishesGroupRecallErrorCodes() {
+        // 官方 2026-11-27 起撤回群消息用独立错误码区分「被其他成员撤回」与「被本机器人撤回」
+        enqueueToken("T1");
+        ApiException byOther = recallFailure(40064009);
+        assertTrue(byOther.isRecalledByOtherMember());
+        assertFalse(byOther.isAlreadyRecalledByBot());
+
+        ApiException byBot = recallFailure(40064010);
+        assertTrue(byBot.isAlreadyRecalledByBot());
+        assertFalse(byBot.isRecalledByOtherMember());
+
+        ApiException timeout = recallFailure(40064004);
+        assertTrue(timeout.isRecallWindowExceeded());
+        assertFalse(timeout.isRecalledByOtherMember());
+    }
+
+    private ApiException recallFailure(long errCode) {
+        server.enqueue(new MockResponse().setResponseCode(400)
+                .setBody("{\"err_code\":" + errCode + ",\"message\":\"recall failed\"}"));
+        return assertThrows(ApiException.class, () -> http.delete("/v2/groups/G1/messages/M1"));
     }
 
     @Test

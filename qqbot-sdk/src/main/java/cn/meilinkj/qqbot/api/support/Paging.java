@@ -1,7 +1,7 @@
 package cn.meilinkj.qqbot.api.support;
 
 import cn.meilinkj.qqbot.api.response.Page;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 
 import java.io.UnsupportedEncodingException;
 import java.net.URLEncoder;

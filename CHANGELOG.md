@@ -1,9 +1,68 @@
 # Changelog
 
-> 最后修改时间：2026-11-23 03:53:56
+> 最后修改时间：2026-12-07 23:03:57
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [2.0.2] - 2026-12-07
+
+> JSON 层从 Jackson 2 升级到 **Jackson 3（`tools.jackson`）**，并补齐官方
+> [`api-v2` 更新记录 20261127](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html) 的群消息撤回错误码。
+> Jackson 3 改变了公开 API 上 Jackson 类型的身份：直接接收 `JsonNode` / `ObjectMapper` 的业务代码需要改 import，
+> 只调 `client.group().sendText(...)` 这类 POJO 接口的代码不受影响——升级前请先读下面「编译期不兼容变更」一节。
+> 全量 `mvn clean test` **214 项通过**（qqbot-sdk 188 + spring-boot-starter 26，0 失败 0 跳过）。
+
+### 编译期不兼容变更（Jackson 3）
+
+- **JSON 层换到 Jackson 3**：`com.fasterxml.jackson.core:jackson-databind` 2.17.2 → `tools.jackson.core:jackson-databind`
+  **3.1.9**。取 3.1 线而非最新 GA 的理由：官方迁移指南明确 3.0 是 transitional、**3.1.x 是 3.x 线首个 LTS（约 2 年支持）**，
+  且 Spring Boot 4.0 / 4.1 / 4.2 管理的 `jackson-bom` 正是同线的 3.1.8。父 pom 改用 `tools.jackson:jackson-bom` 统一管版本，
+  并移除 `jackson-datatype-jsr310`（无任何模块引用，且 Jackson 3 已把 jsr310 / jdk8 / parameter-names 内置进 databind，无需再注册模块）。
+  - **注解一个都不用改**：Jackson 3 继续复用 Jackson 2 的 `jackson-annotations`（3.1.9 的 BOM 锁到 2.21），包名仍是
+    `com.fasterxml.jackson.annotation`；本仓库 129 处 `@JsonProperty` 与全部 `@JsonInclude` / `@JsonIgnore` 原样有效。
+    依赖树实测 `tools.jackson.core:jackson-databind:3.1.9` → `com.fasterxml.jackson.core:jackson-annotations:2.21` +
+    `tools.jackson.core:jackson-core:3.1.9`，无 Jackson 2 databind 残留。
+  - **要改的是类型 import**：凡从 SDK 接过 Jackson 对象的业务代码，需把 `com.fasterxml.jackson.databind` /
+    `com.fasterxml.jackson.core` 换成 `tools.jackson.databind` / `tools.jackson.core`，涉及
+    `BotEvent.getRaw()`、`Payload.getD()`、`QQBotScope` / `QQBotEventBus.onRaw(Consumer<JsonNode>)`、
+    `HttpApiClient.executeRaw()`、`ArkData.getFields()`、`JsonUtil.mapper()` / `tree()` / `fromJson(JsonNode, Class)`。
+    只调 `client.group().sendText(...)` 这类纯 POJO 接口的代码不用动。
+  - **与 Jackson 2 可共存**：两个大版本包名不同、互不冲突，Spring Boot 3（Jackson 2）工程引入后两套并存；
+    Spring Boot 4 原生管理 Jackson 3，与 SDK 同线。Java 基线不变：Jackson 3 全线要求 Java 17，SDK 本就是 `release=17`。
+  - `JsonUtil` 的 mapper 改用 `JsonMapper.builder()`（Jackson 3 的 mapper 完全不可变，没有 `setSerializationInclusion` /
+    `configure` 这类就地 setter），NON_NULL 通过 `changeDefaultPropertyInclusion` 表达；异常体系从受检
+    `JsonProcessingException` 变为非受检 `tools.jackson.core.JacksonException`，对外仍统一包装成 `QQBotException`，抛出时机与文案不变。
+  - 显式钉住 `DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES=false`：Jackson 3 把该默认值从 false 翻成 true，
+    网关帧缺 `op` 这类基本类型字段时会从「按默认值解析」变成直接抛异常，与 SDK「容忍官方载荷字段缺省」的既有取向冲突。
+  - 未钉住 `MapperFeature.SORT_PROPERTIES_ALPHABETICALLY`（Jackson 3 默认开启）：请求体字段顺序变为字母序，
+    JSON 对象顺序对平台无语义，撤回/发送行为不受影响；如需与 2.x 报文逐字节对齐再显式关闭。
+- **`qqbot-sdk-spring-boot-starter` 的编译基线仍是 Spring Boot 3.3.5**：starter 自身不引用 Jackson，
+  Boot 3 与 Boot 4 工程都能直接引入，本次不跟随 Jackson 3 抬高 Boot 基线。
+
+### 新增
+
+- **群消息撤回错误码判定**（对齐官方 20261127「支持通过错误码区分消息已撤回与被其他成员撤回的场景」）：
+  `ApiException` 新增三个语义判定，与既有 `isPendingAudit()` / `isRateLimited()` 同一套路，业务侧无需再硬编码 `getErrCode()`：
+  - `isRecalledByOtherMember()` → `40064009`，消息已被**其他成员**撤回；
+  - `isAlreadyRecalledByBot()` → `40064010`，消息已被**本机器人**撤回，无法重复操作；
+  - `isRecallWindowExceeded()` → `40064004`，已超出发送后 2 分钟的撤回时限。
+
+### 变更（文档）
+
+- `GroupApi.recall(groupOpenid, messageId)` 的 javadoc 补齐官方[撤回群聊消息-错误码](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages_message_id.delete.html)
+  全表：`40061001` 请求参数无效、`40062003` 无操作权限、`40064004` 超出撤回时限、`40064009` 被其他成员撤回、
+  `40064010` 被本机器人撤回、`50065001` 撤回失败可重试，并逐条指向对应判定方法。
+- `CONTRIBUTING.md` 写明 Jackson 3 的两条落地规则：注解包名不变；`@JsonSerialize` / `@JsonDeserialize` / `@JsonNaming` /
+  `@JsonPOJOBuilder` 这类 **databind 自带注解**在 3.x 位于 `tools.jackson.databind.annotation`，误写旧包名时只要 classpath 上还有
+  Jackson 2 databind 就**能编译、但被 Jackson 3 静默忽略**，不报错也不警告。
+- `README.md` 安装一节说明 SDK 内置 Jackson 3 后对外暴露的类型与共存关系；AI 技能包版本升到 `2.0.2`，
+  `api-reference.md` 由 `scripts/gen-api-reference.py` 重新生成，`recipes.md` 的 R7 撤回配方补上错误码判定写法。
+
+### 测试
+
+- 新增 `HttpApiClientTest#distinguishesGroupRecallErrorCodes`：用 MockWebServer 回放 `40064009` / `40064010` / `40064004`
+  三种撤回失败响应，断言三个判定方法各自命中且互不误判。
 
 ## [2.0.1] - 2026-11-23
 

@@ -216,6 +216,21 @@ client.group().recall(groupOpenid, messageId);                     // 【接口�
 client.c2c().recall(userOpenid, messageId);
 client.channel().recall(channelId, messageId, false);
 
+// 撤回失败按错误码分流（官方 2026-11-27 起区分「被其他成员撤回」与「被本机器人撤回」）
+try {
+    client.group().recall(groupOpenid, messageId);
+} catch (ApiException e) {
+    if (e.isRecalledByOtherMember()) {          // 40064009 已被其他成员撤回，别当成自己的失败
+        log.info("消息已被群成员撤回");
+    } else if (e.isAlreadyRecalledByBot()) {    // 40064010 本机器人已撤回过，重复操作
+        log.info("重复撤回，忽略");
+    } else if (e.isRecallWindowExceeded()) {    // 40064004 超出发送后 2 分钟
+        log.warn("超出撤回时限");
+    } else {
+        throw e;                                // 40061001 参数无效 / 40062003 无权限 / 50065001 可重试
+    }
+}
+
 // 引用某条消息回复
 client.group().sendMessage(groupOpenid,
         MessageRequest.text("针对你这个问题").setMessageReference(V2MessageReference.of(messageId)));

@@ -1,7 +1,7 @@
 package cn.meilinkj.qqbot.api;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.api.request.ScheduleRequest;
 import cn.meilinkj.qqbot.api.response.Schedule;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;

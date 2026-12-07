@@ -89,6 +89,12 @@ public class GroupApi {
     /**
      * 官方：DELETE /v2/groups/{group_openid}/messages/{message_id}（撤回群聊消息）；10 QPS，仅支持 2 分钟内；管理员机器人可撤回群成员消息。
      * <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages_message_id.delete.html">文档</a>
+     *
+     * <p>失败以 {@link ApiException} 抛出，官方错误码（2026-11-27 起区分两种「已撤回」场景）：
+     * {@code 40061001} 请求参数无效、{@code 40062003} 无操作权限、{@code 40064004} 已超出撤回时限
+     * （{@link ApiException#isRecallWindowExceeded()}）、{@code 40064009} 消息已被<b>其他成员</b>撤回
+     * （{@link ApiException#isRecalledByOtherMember()}）、{@code 40064010} 消息已被<b>本机器人</b>撤回不可重复操作
+     * （{@link ApiException#isAlreadyRecalledByBot()}）、{@code 50065001} 撤回失败可重试。</p>
      */
     public void recall(String groupOpenid, String messageId) {
         Objects.requireNonNull(messageId, "messageId 不能为空");

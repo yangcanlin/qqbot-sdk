@@ -12,9 +12,12 @@ qqbot-sdk 是严格对齐 QQ 机器人官方开发文档（api-v2）的 Java SDK
 自定义菜单与指令面板、素材管理、单聊流式输出等接口；2.0 另提供事件总线（顺序、拦截、分区串行、待决判定）、
 多机器人实例与动态配置、功能插件热插拔三套运行时能力。本 Skill 给出真实签名、任务模板与平台规则，避免凭记忆臆造 API。
 
-- **技能包版本**：`2.0.1`（对应 SDK `2.0.1` 的接口形态）
+- **技能包版本**：`2.0.2`（对应 SDK `2.0.2` 的接口形态）
 - 构件：`cn.meilinkj.qqbot:qqbot-sdk`（core 与 api 同一坐标，Java 17+），版本参考 Maven 仓库最新版本
 - Spring Boot 3.x：`cn.meilinkj.qqbot:qqbot-sdk-spring-boot-starter`
+- **JSON 层是 Jackson 3**：从 SDK 接过来的 `JsonNode`（`event.getRaw()`、`onRaw` 的 `d`、`JsonUtil.tree/mapper`）
+  一律 import `tools.jackson.databind.*`，**不要写 `com.fasterxml.jackson.databind.*`**；Jackson 注解仍写
+  `com.fasterxml.jackson.annotation.JsonProperty` 等旧包名（Jackson 3 复用 2.x 的 annotations，不换包名）。
 - 主仓库：<https://gitee.com/meilinkj/qqbot-sdk>；详细文档：<https://gitee.com/meilinkj/qqbot-sdk/wikis>
 - 官方协议文档（唯一依据）：<https://bot.q.qq.com/wiki/develop/api-v2/>
 
@@ -99,6 +102,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | Spring Boot 3 接入 | R9 | `qqbot.shared.*` + `qqbot.bots.<实例名>.*`；注入 `QQBotManager`，客户端走 `manager.get("main").client()` |
 | 注解式订阅 / 拦截 / 生命周期 | R10 | `@QQBotListener`、`@QQBotInterceptor`（返回 `Decision`）、`@QQBotLifecycle` + `GatewayLifecycleEvent.*` |
 | 错误分类、审核分流、限流处理 | R11 | `ApiException.isRateLimited()/isPendingAudit()`、`QQBotAuthException.isFatal()`、`WsCloseCode` |
+| 撤回失败分情况处理 | R7 | `ApiException.isRecalledByOtherMember()/isAlreadyRecalledByBot()/isRecallWindowExceeded()` |
 | 官方未建模事件兜底 | R12 | `bus().onRaw("事件名", d -> ...)`、`bus().on(GenericEvent.class, e -> e.getRaw())` |
 | 群信息/成员/黑名单/禁言/入群审批 | R13 | `client.groupManage()`（群信息与成员接口仅白名单开放） |
 | 群成员进出事件、入群申请自动审批策略 | R14 | `Intents.GROUP_MEMBER_EVENT`；`GroupJoinRequestEvent` → `approveJoinRequest`；`JoinApprovalStrategy*` |
@@ -123,7 +127,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 群聊被动回复 | msg_id **60 分钟**内有效（2026-11-17 起，原 5 分钟），同一 msg_id 最多 5 次、机器人开发者是该群群主或管理员时放宽到 **50 次**，msg_seq 递增（`replyText` 自动处理） |
 | 群消息私聊回复 | 群消息的 msg_id 直接传给 `client.c2c().replyText(发送者 user_openid, 群消息 d.id, 文本)`（2026-11-17 起），要求互为好友；时效与次数按群规则算，且**与群内回复共用上限** |
 | 单聊被动回复 | msg_id 60 分钟内有效，最多 4 次 |
-| 撤回时限 | 发送后 2 分钟内；管理员机器人可撤回群成员消息 |
+| 撤回时限 | 发送后 2 分钟内；管理员机器人可撤回群成员消息。撤回失败自 **2026-11-27** 起按错误码区分：`40064009` 被**其他成员**撤回、`40064010` 被**本机器人**撤回过不可重复、`40064004` 超时、`40062003` 无权限、`40061001` 参数无效、`50065001` 可重试 |
 | 群/单聊发消息 | 平台侧 100 QPS；撤回 10 QPS；素材上传 50 QPS；互动回执 50 QPS |
 | 频道发言 | 每子频道 5 条/秒；频道被动回复不需要 msg_seq |
 | 富媒体 | `file_type` 1=图片 2=视频 3=语音 4=文件；二进制直传 ≤5MB，超过走分片 |

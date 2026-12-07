@@ -1,7 +1,7 @@
 package cn.meilinkj.qqbot.core.gateway;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
 
 /**

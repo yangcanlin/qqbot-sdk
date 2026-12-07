@@ -1,6 +1,6 @@
 package cn.meilinkj.qqbot.api.request;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.api.support.MsgSeqAllocator;
 import cn.meilinkj.qqbot.core.util.JsonUtil;
 import org.junit.jupiter.api.Test;
