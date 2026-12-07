@@ -1,12 +1,17 @@
 # Changelog
 
-> 最后修改时间：2026-12-07 23:03:57
+> 最后修改时间：2026-12-07 23:23:22
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [2.0.2] - 2026-12-07
 
+> **已发布到 Maven Central**（`cn.meilinkj.qqbot`：`qqbot-sdk` 与 `qqbot-sdk-spring-boot-starter`，含 sources / javadoc / GPG 签名；
+> `qqbot-sdk-example` 不发布）。全新工程从中央仓库解析实测得到 `tools.jackson.core:jackson-databind:3.1.9` →
+> `com.fasterxml.jackson.core:jackson-annotations:2.21` + `tools.jackson.core:jackson-core:3.1.9`，不带 Jackson 2 databind。
+> 发行版附件见 <https://gitee.com/meilinkj/qqbot-sdk/releases/tag/v2.0.2>。
+>
 > JSON 层从 Jackson 2 升级到 **Jackson 3（`tools.jackson`）**，并补齐官方
 > [`api-v2` 更新记录 20261127](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html) 的群消息撤回错误码。
 > Jackson 3 改变了公开 API 上 Jackson 类型的身份：直接接收 `JsonNode` / `ObjectMapper` 的业务代码需要改 import，

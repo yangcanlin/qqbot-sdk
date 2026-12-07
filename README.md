@@ -2,7 +2,7 @@
 
 > **📌 主仓库在 [Gitee](https://gitee.com/meilinkj/qqbot-sdk)**：代码更新、[Issues](https://gitee.com/meilinkj/qqbot-sdk/issues)、[PR](https://gitee.com/meilinkj/qqbot-sdk/pulls) 请全部前往 Gitee，GitHub 仅为自动同步镜像。📚 **完整文档见 [Gitee Wiki](https://gitee.com/meilinkj/qqbot-sdk/wikis/00-home)**。
 >
-> 最后修改时间：2026-12-07 23:03:57
+> 最后修改时间：2026-12-07 23:23:22
 
 严格对齐 [QQ 机器人官方开发文档（api-v2）](https://bot.q.qq.com/wiki/develop/api-v2/) 的 Java SDK，**不兼容 OneBot / Simbot / NapCat / SnowLuma 等非官方协议**。官方有的接口大类，SDK 按同一条线组织：
 
