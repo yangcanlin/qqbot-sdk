@@ -1,9 +1,13 @@
 package cn.meilinkj.qqbot.api;
 
+import cn.meilinkj.qqbot.api.request.Keyboard;
 import cn.meilinkj.qqbot.api.request.MediaUploadRequest;
+import cn.meilinkj.qqbot.api.request.MessageMarkdown;
 import cn.meilinkj.qqbot.api.request.MessageRequest;
+import cn.meilinkj.qqbot.api.request.V2MessageReference;
 import cn.meilinkj.qqbot.api.response.MediaUploadResponse;
 import cn.meilinkj.qqbot.api.response.SendMessageResponse;
+import cn.meilinkj.qqbot.api.support.InlineContent;
 import cn.meilinkj.qqbot.api.support.MediaUploader;
 import cn.meilinkj.qqbot.api.support.MsgSeqAllocator;
 import cn.meilinkj.qqbot.core.http.HttpApiClient;
@@ -78,6 +82,61 @@ public class GroupApi {
     public SendMessageResponse replyText(String groupOpenid, String msgId, String content) {
         Objects.requireNonNull(msgId, "msgId 不能为空");
         return sendMessage(groupOpenid, MessageRequest.text(content).replyTo(msgId, seqAllocator.next(msgId)));
+    }
+
+    /**
+     * 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）Markdown（msg_type=2）被动回复，
+     * 自动分配递增 msg_seq，时效与次数规则同 {@link #replyText}。
+     *
+     * <p>{@code msg_id} / {@code msg_seq} 是请求体顶层字段，与 {@code msg_type} 无关：官方「Markdown + 键盘」
+     * 请求示例本身就带这两个字段，所以 Markdown 同样算被动回复，<b>不消耗主动消息额度</b>。
+     * 2026-04-23 起单聊与群聊的自定义 Markdown 能力对所有机器人开放，无需申请 Markdown 模板
+     * （频道场景仍需内邀）。</p>
+     *
+     * <p>传 markdown 后顶层 {@code content} 必须为空，否则平台判参数冲突（{@code 22006} / {@code 304061}）。</p>
+     */
+    public SendMessageResponse replyMarkdown(String groupOpenid, String msgId, String markdown) {
+        return replyMarkdown(groupOpenid, msgId, MessageMarkdown.ofContent(markdown));
+    }
+
+    /** 同上，改用完整 {@link MessageMarkdown}（模板参数、{@code force_verify_image_resource} 等）。 */
+    public SendMessageResponse replyMarkdown(String groupOpenid, String msgId, MessageMarkdown markdown) {
+        Objects.requireNonNull(msgId, "msgId 不能为空");
+        Objects.requireNonNull(markdown, "markdown 不能为空");
+        return sendMessage(groupOpenid, MessageRequest.markdown(markdown).replyTo(msgId, seqAllocator.next(msgId)));
+    }
+
+    /**
+     * Markdown 被动回复并 @ 指定群成员，等价于把 {@link InlineContent#atUser(String)} 拼在正文最前面。
+     *
+     * @param memberOpenid 被 @ 成员的 {@code member_openid}（事件 {@code author.member_openid}），
+     *                     传 {@code user_openid} 在群聊里 @ 不到人
+     */
+    public SendMessageResponse replyMarkdownAt(String groupOpenid, String msgId, String markdown, String memberOpenid) {
+        return replyMarkdown(groupOpenid, msgId, InlineContent.atUser(memberOpenid) + " " + markdown);
+    }
+
+    /**
+     * Markdown 被动回复并以引用气泡关联原文（官方 {@code message_reference}，可与 {@code msg_id} 同时携带）。
+     *
+     * @param refMsgIdx 被引用消息索引：非机器人消息取事件 {@code message_scene.ext} 的 {@code msg_idx}，
+     *                  机器人自己发的消息取发消息响应的 {@code ext_info.ref_idx}
+     */
+    public SendMessageResponse replyMarkdownWithReference(String groupOpenid, String msgId, String markdown, String refMsgIdx) {
+        Objects.requireNonNull(msgId, "msgId 不能为空");
+        Objects.requireNonNull(refMsgIdx, "refMsgIdx 不能为空");
+        return sendMessage(groupOpenid, MessageRequest.markdown(MessageMarkdown.ofContent(markdown))
+                .replyTo(msgId, seqAllocator.next(msgId))
+                .setMessageReference(V2MessageReference.of(refMsgIdx)));
+    }
+
+    /** Markdown 被动回复并附带内嵌键盘（按钮回调走 {@code INTERACTION_CREATE} 事件）。 */
+    public SendMessageResponse replyMarkdownWithKeyboard(String groupOpenid, String msgId, String markdown, Keyboard keyboard) {
+        Objects.requireNonNull(msgId, "msgId 不能为空");
+        Objects.requireNonNull(keyboard, "keyboard 不能为空");
+        return sendMessage(groupOpenid, MessageRequest.markdown(MessageMarkdown.ofContent(markdown))
+                .replyTo(msgId, seqAllocator.next(msgId))
+                .setKeyboard(keyboard));
     }
 
     /** 官方：POST files + POST messages（上传群聊富媒体并发送图片消息，file_type=1）一步完成。 */

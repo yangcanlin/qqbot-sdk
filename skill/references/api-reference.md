@@ -1,4 +1,4 @@
-# qqbot-sdk 2.0.2 API 速查
+# qqbot-sdk 2.0.3 API 速查
 
 本页由 `python3 scripts/gen-api-reference.py . > skill/references/api-reference.md` 从 `qqbot-sdk` 与 starter 源码机械抽取：
 方法签名、官方 path、频控数字、配置默认值都来自源码文本本身，脚本不补任何推测内容。
@@ -74,6 +74,11 @@
 - `SendMessageResponse sendMessage(String groupOpenid, MessageRequest request)` `+async` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）；100 QPS。 完整请求体，支持文本/Markdown/富媒体/卡片/键盘。
 - `SendMessageResponse sendText(String groupOpenid, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）主动文本消息。
 - `SendMessageResponse replyText(String groupOpenid, String msgId, String content)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）被动回复，自动分配递增 msg_seq （同一 msg_id 最多 5 次，机器人开发者是该群群主或管理员时 50 次；60 分钟内有效）。 msgId 来自 GROUP_AT_MESSAGE_CREATE / GROUP_MESSAGE_CREATE 事件的 d.id。
+- `SendMessageResponse replyMarkdown(String groupOpenid, String msgId, String markdown)` —— 官方：POST /v2/groups/{group_openid}/messages（发送群聊消息）Markdown（msg_type=2）被动回复， 自动分配递增 msg_seq，时效与次数规则同 `#replyText`。 `msg_id` / `msg_seq` 是请求体顶层字段，与 `msg_type` 无关：官方「Markdown + 键盘」 请求示例本身就带这两个字段，所以 Markdown 同样算被动回复， 不消耗主动消息额度 。 2026-04-23 起单聊与群聊的自定义 Markdown 能力对所有机器人开放，无需申请 Markdown 模板 （频道场景仍需内邀）。 传 markdown 后顶层 `content` 必须为空，否则平台判参数冲突（`22006` / `304061`）。
+- `SendMessageResponse replyMarkdown(String groupOpenid, String msgId, MessageMarkdown markdown)` —— 同上，改用完整 `MessageMarkdown`（模板参数、`force_verify_image_resource` 等）。
+- `SendMessageResponse replyMarkdownAt(String groupOpenid, String msgId, String markdown, String memberOpenid)` —— Markdown 被动回复并 @ 指定群成员，等价于把 `InlineContent#atUser(String)` 拼在正文最前面。
+- `SendMessageResponse replyMarkdownWithReference(String groupOpenid, String msgId, String markdown, String refMsgIdx)` —— Markdown 被动回复并以引用气泡关联原文（官方 `message_reference`，可与 `msg_id` 同时携带）。
+- `SendMessageResponse replyMarkdownWithKeyboard(String groupOpenid, String msgId, String markdown, Keyboard keyboard)` —— Markdown 被动回复并附带内嵌键盘（按钮回调走 `INTERACTION_CREATE` 事件）。
 - `SendMessageResponse sendImageByUrl(String groupOpenid, String imageUrl)` —— 官方：POST files + POST messages（上传群聊富媒体并发送图片消息，file_type=1）一步完成。
 - `void recall(String groupOpenid, String messageId)` `+async` —— 官方：DELETE /v2/groups/{group_openid}/messages/{message_id}（撤回群聊消息）；10 QPS，仅支持 2 分钟内；管理员机器人可撤回群成员消息。 文档 失败以 `ApiException` 抛出，官方错误码（2026-11-27 起区分两种「已撤回」场景）： `40061001` 请求参数无效、`40062003` 无操作权限、`40064004` 已超出撤回时限 （`ApiException#isRecallWindowExceeded()`）、`40064009` 消息已被 其他成员 撤回 （`ApiException#isRecalledByOtherMember()`）、`40064010` 消息已被 本机器人 撤回不可重复操作 （`ApiException#isAlreadyRecalledByBot()`）、`50065001` 撤回失败可重试。
 - `MediaUploadResponse uploadMedia(String groupOpenid, MediaUploadRequest request)` —— 官方：POST /v2/groups/{group_openid}/files（群聊上传富媒体）；50 QPS。URL 方式或携带 upload_id 分片合并。
@@ -109,6 +114,10 @@
 - `SendMessageResponse sendMessage(String userOpenid, MessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）；100 QPS。完整请求体。
 - `SendMessageResponse sendText(String userOpenid, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）主动文本消息。
 - `SendMessageResponse replyText(String userOpenid, String msgId, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 4 次）。 msgId 来自 C2C_MESSAGE_CREATE 事件的 d.id；传入群消息的 d.id 即为「私聊回复群消息发送者」 （2026-11-17 起支持，要求好友关系，次数与群内回复共用上限）。
+- `SendMessageResponse replyMarkdown(String userOpenid, String msgId, String markdown)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）Markdown（msg_type=2）被动回复， 自动分配递增 msg_seq（同一 msg_id 最多 4 次，60 分钟内有效）。时效与次数规则同 `#replyText`。 `msg_id` / `msg_seq` 与 `msg_type` 无关，官方「Markdown 消息（msg_type=2）」 请求示例本身就带这两个字段，所以 Markdown 属于被动回复， 不消耗主动消息额度 ； 2026-04-23 起单聊自定义 Markdown 能力对所有机器人开放，无需申请模板。 需要打字机效果请改用 `#sendStream`：单聊流式只在 `/stream_messages` 端点支持， 群聊不支持流式参数。
+- `SendMessageResponse replyMarkdown(String userOpenid, String msgId, MessageMarkdown markdown)` —— 同上，改用完整 `MessageMarkdown`（模板参数、`force_verify_image_resource` 等）。
+- `SendMessageResponse replyMarkdownWithReference(String userOpenid, String msgId, String markdown, String refMsgIdx)` —— Markdown 被动回复并以引用气泡关联原文（官方 `message_reference`，可与 `msg_id` 同时携带）。
+- `SendMessageResponse replyMarkdownWithKeyboard(String userOpenid, String msgId, String markdown, Keyboard keyboard)` —— Markdown 被动回复并附带内嵌键盘（按钮回调走 `INTERACTION_CREATE` 事件）。
 - `void sendInputNotify(String userOpenid, int seconds)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 input_notify 能力，msg_type=6），展示 seconds 秒（1~60）。
 - `SendMessageResponse sendWakeupText(String userOpenid, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 is_wakeup=true 互动召回），与被动回复参数互斥。
 - `StreamMessageResponse sendStream(String userOpenid, StreamMessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/stream_messages（流式发送单聊消息）；50 QPS。 首片不传 stream_msg_id，响应里的 id 即 stream_msg_id，后续分片携带它并把 index 递增；结束时把 input_state 置 10。 常见错误码：40007（replace 模式下改动了已下发前缀）、50002（频率限制）。

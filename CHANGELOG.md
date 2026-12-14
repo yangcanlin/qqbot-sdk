@@ -1,9 +1,59 @@
 # Changelog
 
-> 最后修改时间：2026-12-07 23:23:22
+> 最后修改时间：2026-12-14 09:55:09
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [2.0.3] - 2026-12-14
+
+> **未发布**。回应 Gitee issue
+> [`IL2AIZ`](https://gitee.com/meilinkj/qqbot-sdk/issues/IL2AIZ)：`GroupApi` 只有 `replyText`，
+> 开发者想在 `GROUP_AT_MESSAGE_CREATE` 上用 Markdown 回复只能自己拼 `MessageRequest.markdown(...).replyTo(...)`。
+> 全量 `mvn -o clean test` **217 项通过**（qqbot-sdk 191 + spring-boot-starter 26，0 失败 0 跳过）。
+
+### 新增
+
+- **`GroupApi` 群聊 Markdown 被动回复 5 个方法**：
+  `replyMarkdown(groupOpenid, msgId, markdown)`（正文原样）、
+  `replyMarkdown(groupOpenid, msgId, MessageMarkdown)`（模板参数与 `force_verify_image_resource` 完整控制）、
+  `replyMarkdownAt(groupOpenid, msgId, markdown, memberOpenid)`（正文前置 `InlineContent.atUser`，
+  第 4 个参数必须是 `member_openid`）、
+  `replyMarkdownWithReference(groupOpenid, msgId, markdown, refMsgIdx)`（`message_reference` 引用气泡）、
+  `replyMarkdownWithKeyboard(groupOpenid, msgId, markdown, keyboard)`（内嵌键盘）。
+  `msg_seq` 仍由 `MsgSeqAllocator` 按 `msg_id` 自动递增，与 `replyText` 共用同一份序号表。
+- **`C2CApi` 单聊侧对称能力**：`replyMarkdown`（两个重载）+ `replyMarkdownWithReference` +
+  `replyMarkdownWithKeyboard`。单聊被动回复窗口是 60 分钟、同一 `msg_id` 最多 **4** 次（群聊 5/50 次）。
+  单聊便捷方法不含 `@人` 重载——一对一会话里 @ 没有意义。
+- 测试：`ApiPathTest` 新增 `groupReplyMarkdownVariants`、
+  `groupReplyMarkdownWithKeyboardSharesAllocatorWithReplyText`、`c2cReplyMarkdownVariants`，
+  断言 `msg_type=2`、顶层 `content` 不出现、`msg_seq` 与 `replyText` 连续递增、
+  `message_reference.message_id` 与 `keyboard.id` 落位。
+
+### 依据（官方口径，逐条核对）
+
+- [`发送群聊消息`](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_messages.post.html)
+  的「Markdown + 键盘消息（msg_type=2）」请求示例本身就带 `msg_id` + `msg_seq`：
+  `msg_id` / `msg_seq` / `event_id` / `message_reference` 都是**请求体顶层字段，与 `msg_type` 无关**，
+  所以 Markdown 消息是合法的**被动回复**，走 60 分钟 / 5 次（群主或管理员 50 次）窗口，
+  **不消耗主动消息额度**。单聊侧 [`发送单聊消息`](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)
+  的「Markdown 消息（msg_type=2）」示例同理。
+- [`Markdown 消息`](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/type/markdown.html)
+  2026-04-23 能力更新：单聊、群聊自定义 Markdown 已对所有机器人开放，**无需申请 Markdown 模板**
+  （频道场景仍需内邀）。
+- 官方富媒体与图文卡片示例展示了 `msg_id` 与 `message_reference` **同时携带**，因此引用气泡可叠加在被动回复上；
+  引用索引来自事件 `message_scene.ext` 的 `msg_idx`，机器人自己的消息来自响应 `ext_info.ref_idx`。
+- 边界提醒（写进 javadoc）：传 markdown 后顶层 `content` 必须为空（`22006` / `304061`）；
+  **群消息不支持流式参数**，打字机效果只有单聊 `/stream_messages`；
+  `template_id` / `custom_template_id` 官方已标废弃，模板类失败码为 `304036` / `40034127`。
+
+### 澄清（issue 里的两个问题）
+
+- 「`markdown + atUser` 但不带 `msg_id`」按官方定义属于**主动消息**（区分主动/被动只看有没有带
+  `msg_id` / `event_id`）：消耗主动额度（企业认证 Bot 维度 60/qpm、未认证 30/qpm；单关系 20/qpm；
+  每群每天 1000 条），且用户关闭「允许主动发送」后一律失败（`40034105` 等），也不会挂在被 @ 的消息下面。
+  作为超窗兜底可用，不该当回复主路径。
+- `InlineContent.atUser(id)` 在群聊 Markdown 里填 `member_openid`，填 `user_openid` @ 不到人。
 
 ## [2.0.2] - 2026-12-07
 

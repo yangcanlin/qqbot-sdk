@@ -1,6 +1,7 @@
 package cn.meilinkj.qqbot.api;
 
 import cn.meilinkj.qqbot.api.request.ChannelMessageRequest;
+import cn.meilinkj.qqbot.api.request.Keyboard;
 import cn.meilinkj.qqbot.api.request.MessageRequest;
 import cn.meilinkj.qqbot.api.request.StreamMessageRequest;
 import cn.meilinkj.qqbot.api.response.BotGuild;
@@ -94,6 +95,72 @@ class ApiPathTest {
         assertEquals(1, JsonUtil.tree(r1.getBody().readUtf8()).get("msg_seq").asInt());
         RecordedRequest r2 = server.takeRequest();
         assertEquals(2, JsonUtil.tree(r2.getBody().readUtf8()).get("msg_seq").asInt());
+    }
+
+    @Test
+    void groupReplyMarkdownVariants() throws Exception {
+        enqueueOk("{\"id\":\"M1\",\"timestamp\":\"t\"}");
+        enqueueOk("{\"id\":\"M2\",\"timestamp\":\"t\"}");
+        enqueueOk("{\"id\":\"M3\",\"timestamp\":\"t\"}");
+
+        group.replyMarkdown("G1", "MSG1", "**粗体**");
+        group.replyMarkdownAt("G1", "MSG1", "请复核", "MEMBER1");
+        group.replyMarkdownWithReference("G1", "MSG1", "引用原文", "REFIDX_abc==");
+
+        server.takeRequest(); // token
+        RecordedRequest first = server.takeRequest();
+        assertEquals("/v2/groups/G1/messages", first.getPath());
+        var firstBody = JsonUtil.tree(first.getBody().readUtf8());
+        assertEquals(2, firstBody.get("msg_type").asInt());
+        assertEquals("**粗体**", firstBody.get("markdown").get("content").asText());
+        assertEquals(false, firstBody.has("content"));
+        assertEquals(1, firstBody.get("msg_seq").asInt());
+
+        var atBody = JsonUtil.tree(server.takeRequest().getBody().readUtf8());
+        assertEquals("<qqbot-at-user id=\"MEMBER1\" /> 请复核", atBody.get("markdown").get("content").asText());
+        assertEquals(2, atBody.get("msg_seq").asInt());
+
+        var refBody = JsonUtil.tree(server.takeRequest().getBody().readUtf8());
+        assertEquals("REFIDX_abc==", refBody.get("message_reference").get("message_id").asText());
+        assertEquals("MSG1", refBody.get("msg_id").asText());
+        assertEquals(3, refBody.get("msg_seq").asInt());
+    }
+
+    @Test
+    void groupReplyMarkdownWithKeyboardSharesAllocatorWithReplyText() throws Exception {
+        enqueueOk("{\"id\":\"M1\",\"timestamp\":\"t\"}");
+        enqueueOk("{\"id\":\"M2\",\"timestamp\":\"t\"}");
+
+        group.replyMarkdownWithKeyboard("G1", "MSG1", "## 签到", Keyboard.ofTemplate("1070001"));
+        group.replyText("G1", "MSG1", "已签到");
+
+        server.takeRequest(); // token
+        var markdownBody = JsonUtil.tree(server.takeRequest().getBody().readUtf8());
+        assertEquals("1070001", markdownBody.get("keyboard").get("id").asText());
+        assertEquals(1, markdownBody.get("msg_seq").asInt());
+        var textBody = JsonUtil.tree(server.takeRequest().getBody().readUtf8());
+        assertEquals(0, textBody.get("msg_type").asInt());
+        assertEquals(2, textBody.get("msg_seq").asInt());
+    }
+
+    @Test
+    void c2cReplyMarkdownVariants() throws Exception {
+        enqueueOk("{\"id\":\"M1\",\"timestamp\":\"t\"}");
+        enqueueOk("{\"id\":\"M2\",\"timestamp\":\"t\"}");
+
+        c2c.replyMarkdown("U1", "MSG1", "# 标题");
+        c2c.replyMarkdownWithReference("U1", "MSG1", "引用", "REFIDX_abc==");
+
+        server.takeRequest(); // token
+        RecordedRequest markdownRequest = server.takeRequest();
+        assertEquals("/v2/users/U1/messages", markdownRequest.getPath());
+        var markdownBody = JsonUtil.tree(markdownRequest.getBody().readUtf8());
+        assertEquals(2, markdownBody.get("msg_type").asInt());
+        assertEquals("# 标题", markdownBody.get("markdown").get("content").asText());
+        assertEquals(1, markdownBody.get("msg_seq").asInt());
+        var refBody = JsonUtil.tree(server.takeRequest().getBody().readUtf8());
+        assertEquals("REFIDX_abc==", refBody.get("message_reference").get("message_id").asText());
+        assertEquals(2, refBody.get("msg_seq").asInt());
     }
 
     @Test

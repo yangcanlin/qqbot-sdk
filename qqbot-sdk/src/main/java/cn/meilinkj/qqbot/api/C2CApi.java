@@ -1,9 +1,12 @@
 package cn.meilinkj.qqbot.api;
 
 import cn.meilinkj.qqbot.api.request.InputNotify;
+import cn.meilinkj.qqbot.api.request.Keyboard;
 import cn.meilinkj.qqbot.api.request.MediaUploadRequest;
+import cn.meilinkj.qqbot.api.request.MessageMarkdown;
 import cn.meilinkj.qqbot.api.request.MessageRequest;
 import cn.meilinkj.qqbot.api.request.StreamMessageRequest;
+import cn.meilinkj.qqbot.api.request.V2MessageReference;
 import cn.meilinkj.qqbot.api.response.MediaUploadResponse;
 import cn.meilinkj.qqbot.api.response.SendMessageResponse;
 import cn.meilinkj.qqbot.api.response.StreamMessageResponse;
@@ -86,6 +89,51 @@ public class C2CApi {
     public SendMessageResponse replyText(String userOpenid, String msgId, String content) {
         Objects.requireNonNull(msgId, "msgId 不能为空");
         return sendMessage(userOpenid, MessageRequest.text(content).replyTo(msgId, seqAllocator.next(msgId)));
+    }
+
+    /**
+     * 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）Markdown（msg_type=2）被动回复，
+     * 自动分配递增 msg_seq（同一 msg_id 最多 4 次，60 分钟内有效）。时效与次数规则同 {@link #replyText}。
+     *
+     * <p>{@code msg_id} / {@code msg_seq} 与 {@code msg_type} 无关，官方「Markdown 消息（msg_type=2）」
+     * 请求示例本身就带这两个字段，所以 Markdown 属于被动回复，<b>不消耗主动消息额度</b>；
+     * 2026-04-23 起单聊自定义 Markdown 能力对所有机器人开放，无需申请模板。</p>
+     *
+     * <p>需要打字机效果请改用 {@link #sendStream}：单聊流式只在 {@code /stream_messages} 端点支持，
+     * 群聊不支持流式参数。</p>
+     */
+    public SendMessageResponse replyMarkdown(String userOpenid, String msgId, String markdown) {
+        return replyMarkdown(userOpenid, msgId, MessageMarkdown.ofContent(markdown));
+    }
+
+    /** 同上，改用完整 {@link MessageMarkdown}（模板参数、{@code force_verify_image_resource} 等）。 */
+    public SendMessageResponse replyMarkdown(String userOpenid, String msgId, MessageMarkdown markdown) {
+        Objects.requireNonNull(msgId, "msgId 不能为空");
+        Objects.requireNonNull(markdown, "markdown 不能为空");
+        return sendMessage(userOpenid, MessageRequest.markdown(markdown).replyTo(msgId, seqAllocator.next(msgId)));
+    }
+
+    /**
+     * Markdown 被动回复并以引用气泡关联原文（官方 {@code message_reference}，可与 {@code msg_id} 同时携带）。
+     *
+     * @param refMsgIdx 非机器人消息取事件 {@code message_scene.ext} 的 {@code msg_idx}，
+     *                  机器人自己发的消息取发消息响应的 {@code ext_info.ref_idx}
+     */
+    public SendMessageResponse replyMarkdownWithReference(String userOpenid, String msgId, String markdown, String refMsgIdx) {
+        Objects.requireNonNull(msgId, "msgId 不能为空");
+        Objects.requireNonNull(refMsgIdx, "refMsgIdx 不能为空");
+        return sendMessage(userOpenid, MessageRequest.markdown(MessageMarkdown.ofContent(markdown))
+                .replyTo(msgId, seqAllocator.next(msgId))
+                .setMessageReference(V2MessageReference.of(refMsgIdx)));
+    }
+
+    /** Markdown 被动回复并附带内嵌键盘（按钮回调走 {@code INTERACTION_CREATE} 事件）。 */
+    public SendMessageResponse replyMarkdownWithKeyboard(String userOpenid, String msgId, String markdown, Keyboard keyboard) {
+        Objects.requireNonNull(msgId, "msgId 不能为空");
+        Objects.requireNonNull(keyboard, "keyboard 不能为空");
+        return sendMessage(userOpenid, MessageRequest.markdown(MessageMarkdown.ofContent(markdown))
+                .replyTo(msgId, seqAllocator.next(msgId))
+                .setKeyboard(keyboard));
     }
 
     /** 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 input_notify 能力，msg_type=6），展示 seconds 秒（1~60）。 */

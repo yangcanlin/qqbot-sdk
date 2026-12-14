@@ -12,7 +12,7 @@ qqbot-sdk 是严格对齐 QQ 机器人官方开发文档（api-v2）的 Java SDK
 自定义菜单与指令面板、素材管理、单聊流式输出等接口；2.0 另提供事件总线（顺序、拦截、分区串行、待决判定）、
 多机器人实例与动态配置、功能插件热插拔三套运行时能力。本 Skill 给出真实签名、任务模板与平台规则，避免凭记忆臆造 API。
 
-- **技能包版本**：`2.0.2`（对应 SDK `2.0.2` 的接口形态）
+- **技能包版本**：`2.0.3`（对应 SDK `2.0.3` 的接口形态）
 - 构件：`cn.meilinkj.qqbot:qqbot-sdk`（core 与 api 同一坐标，Java 17+），版本参考 Maven 仓库最新版本
 - Spring Boot 3.x：`cn.meilinkj.qqbot:qqbot-sdk-spring-boot-starter`
 - **JSON 层是 Jackson 3**：从 SDK 接过来的 `JsonNode`（`event.getRaw()`、`onRaw` 的 `d`、`JsonUtil.tree/mapper`）
@@ -94,7 +94,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 群聊被@后回复、主动推公告、挂按钮 | R1 | `bus().on(GroupAtMessageCreateEvent.class)`；`group().replyText / sendText / sendMessage` |
 | 私聊问答、输入中提示、唤醒消息、拿群消息 msg_id 私聊回复 | R2 | `bus().on(C2CMessageCreateEvent.class)`；`c2c().replyText / sendInputNotify / sendWakeupText / getUserInfo` |
 | 发图片/视频/语音/文件 | R3 | `group().sendImageByUrl / uploadMedia / uploadBinary / uploadChunked / uploadFile` → `MessageRequest.media(fileInfo)` |
-| Markdown、官方模板、图文卡片、素材引图 | R4 | `MessageMarkdown.ofContent` / `setTemplateId+setParams`、`material().uploadImage` + `markdownImage` |
+| Markdown、官方模板、图文卡片、素材引图、Markdown 被动回复 | R4 | `group().replyMarkdown / replyMarkdownAt / replyMarkdownWithReference / replyMarkdownWithKeyboard`、`MessageMarkdown.ofContent` / `setTemplateId+setParams`、`material().uploadImage` + `markdownImage` |
 | 按钮点击回执 | R5 | `bus().on(InteractionCreateEvent.class)` → `interaction().respondSuccess(id)` |
 | 频道发言、私信、频道侧直传图片 | R6 | `bus().on(ChannelMessageEvent.class)`；`channel().sendMessage / createDms / sendDms / sendImageFile` |
 | 撤回、引用回复、用 event_id 回复 | R7 | `group().recall / c2c().recall / channel().recall`；`V2MessageReference.of`；`setEventId` |
@@ -124,7 +124,8 @@ try (QQBotClient client = new QQBotClient(config)) {
 
 | 规则 | 数值 |
 |---|---|
-| 群聊被动回复 | msg_id **60 分钟**内有效（2026-11-17 起，原 5 分钟），同一 msg_id 最多 5 次、机器人开发者是该群群主或管理员时放宽到 **50 次**，msg_seq 递增（`replyText` 自动处理） |
+| 群聊被动回复 | msg_id **60 分钟**内有效（2026-11-17 起，原 5 分钟），同一 msg_id 最多 5 次、机器人开发者是该群群主或管理员时放宽到 **50 次**，msg_seq 递增（`replyText` / `replyMarkdown*` 自动处理） |
+| Markdown 被动回复 | `msg_id` / `msg_seq` 是请求体顶层字段，**与 `msg_type` 无关**：Markdown（msg_type=2）同样算被动回复、不占主动额度（官方「Markdown + 键盘」示例即带这两个字段）。单聊、群聊自定义 Markdown 自 **2026-04-23** 起对所有机器人开放，**无需申请模板**；频道仍需内邀。传 markdown 后顶层 `content` 必须为空（`22006` / `304061`） |
 | 群消息私聊回复 | 群消息的 msg_id 直接传给 `client.c2c().replyText(发送者 user_openid, 群消息 d.id, 文本)`（2026-11-17 起），要求互为好友；时效与次数按群规则算，且**与群内回复共用上限** |
 | 单聊被动回复 | msg_id 60 分钟内有效，最多 4 次 |
 | 撤回时限 | 发送后 2 分钟内；管理员机器人可撤回群成员消息。撤回失败自 **2026-11-27** 起按错误码区分：`40064009` 被**其他成员**撤回、`40064010` 被**本机器人**撤回过不可重复、`40064004` 超时、`40062003` 无权限、`40061001` 参数无效、`50065001` 可重试 |

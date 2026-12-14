@@ -168,7 +168,25 @@ client.material().deleteImage(material.getImageId());     // 用完删除，释�
 // 4) 图文卡片
 client.group().sendMessage(groupOpenid,
         MessageRequest.card(MessageCard.tuwen("标题", "描述", "https://example.com/detail", "https://example.com/cover.png")));
+
+// 5) Markdown 被动回复（2.0.3 起有便捷方法，msg_seq 自动递增）
+client.bus().on(GroupAtMessageCreateEvent.class).register(event -> {
+    String gid = event.getGroupOpenid();
+    String mid = event.getId();
+    client.group().replyMarkdown(gid, mid, "**已查到**\n> 收盘价 12.34");
+    client.group().replyMarkdownAt(gid, mid, "请复核这张单",
+            event.getAuthor().getMemberOpenid());          // 群聊 @人 用 member_openid，不是 user_openid
+    client.group().replyMarkdownWithReference(gid, mid, "针对你引用的内容……", refMsgIdx);
+    client.group().replyMarkdownWithKeyboard(gid, mid, "## 每日签到", Keyboard.ofTemplate("1070001"));
+});
 ```
+
+> **上面 1)~4) 都不带 `msg_id`，属于主动消息**：吃主动额度（群聊企业认证 Bot 维度 60/qpm、未认证 30/qpm，
+> 单关系 20/qpm，每群每天 1000 条），且用户关闭「允许主动发送」后一律失败。
+> `msg_id` / `msg_seq` 是请求体顶层字段，**与 `msg_type` 无关**——官方「Markdown + 键盘」示例本身就带它们，
+> 所以 Markdown 同样是合法被动回复，只吃回复次数不占主动额度（5) 那批方法即为此准备）。
+> 单聊侧对称：`client.c2c().replyMarkdown / replyMarkdownWithReference / replyMarkdownWithKeyboard`（4 次窗口）。
+> 传 markdown 后顶层 `content` 必须为空，否则 `22006` / `304061`；群聊**不支持流式**，打字机见 R15。
 
 素材接口单机器人默认 100 张，超限 40035007；`listImages()` 按上传时间倒序，`getTotal()` 拿总数。
 
@@ -234,6 +252,8 @@ try {
 // 引用某条消息回复
 client.group().sendMessage(groupOpenid,
         MessageRequest.text("针对你这个问题").setMessageReference(V2MessageReference.of(messageId)));
+        // message_reference 与 msg_id 可同时携带（官方富媒体示例即如此）；Markdown 版直接
+        // client.group().replyMarkdownWithReference(groupOpenid, msgId, "**…", refMsgIdx)
 
 // 没有 msg_id 时（例如从别的链路触发的回复）可带事件外层 id
 client.group().sendMessage(groupOpenid, MessageRequest.text("回执").setEventId(event.getEventId()));
