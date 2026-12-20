@@ -1,13 +1,21 @@
 # Changelog
 
-> 最后修改时间：2026-12-20 22:47:30
+> 最后修改时间：2026-12-20 23:57:42
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
 ## [2.0.3] - 2026-12-20
 
-> **未发布**。本版本包含两批改动：① 回应 Gitee issue
+> **已发布到 Maven Central**（`cn.meilinkj.qqbot`：`qqbot-sdk` 与 `qqbot-sdk-spring-boot-starter`，含 sources / javadoc / GPG 签名；
+> `qqbot-sdk-example` 不发布）。全新工程从中央仓库解析实测得到 `qqbot-sdk-spring-boot-starter:2.0.3` → `qqbot-sdk:2.0.3` →
+> `tools.jackson.core:jackson-databind:3.1.9` → `com.fasterxml.jackson.core:jackson-annotations:2.21` +
+> `tools.jackson.core:jackson-core:3.1.9`，不带 Jackson 2 databind。
+> 发行版附件见 <https://gitee.com/meilinkj/qqbot-sdk/releases/tag/v2.0.3>。
+>
+> ⚠️ 上一轮为验证 issue 临时打的 `2.0.2-il2aiz` 预发布 tag 与发行版**已取消删除**，该版本从未进入中央仓库，请统一改用 `2.0.3`。
+>
+> 本版本包含两批改动：① 回应 Gitee issue
 > [`IL2AIZ`](https://gitee.com/meilinkj/qqbot-sdk/issues/IL2AIZ)，补齐群聊与单聊的 Markdown 被动回复便捷方法；
 > ② 对齐官方
 > [`api-v2` 更新记录 20261211 / 20261218](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)
