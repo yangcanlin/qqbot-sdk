@@ -1,4 +1,4 @@
-# qqbot-sdk 2.0.0 任务模板 R1~R23
+# qqbot-sdk 2.0.3 任务模板 R1~R25
 
 每个模板都可独立抄用。签名、路径、频控与限制条件都来自 SDK 源码与官方 api-v2 文档，
 需要更完整的清单见 [api-reference.md](api-reference.md)。
@@ -445,8 +445,10 @@ public class GatewayHealthIndicator {
 try {
     client.group().sendText(groupOpenid, "hello");
 } catch (ApiException e) {                          // HTTP 层：带 errCode / httpStatus / traceId / rawBody
-    if (e.isRateLimited()) {                        // 429：降速或改走重试
-        log.warn("触发频控，稍后重试 trace={}", e.getTraceId());
+    if (e.isRateLimited()) {                        // 429：SDK 不自动重试（官方 2026-12-18 把频控排除在可重试白名单外，无限重试会被暂停该接口能力）
+        log.warn("触发频控，需业务侧降速 trace={}", e.getTraceId());
+    } else if (e.isRetryable()) {                   // 仅 50000000~59999999 与 40011027，SDK 已按指数退避/换凭证重试过
+        log.warn("服务端错误重试后仍失败 errCode={}", e.getErrCode());
     } else if (e.isPendingAudit()) {                // 304023/304024：已提交，等人工审核，结果走 MESSAGE_AUDIT_* 事件
         log.info("消息待审核");
     } else {
@@ -467,6 +469,11 @@ client.bus().on(MessageAuditedEvent.class).register(event -> {
 });
 ```
 
+重试判据（`ApiException.isServerError()` / `isTokenInvalid()` / `isRetryable()`）对齐官方
+[错误处理与重试策略](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html)：只有服务端内部错误
+`50000000~59999999` 走指数退避重试，`40011027` 先重新获取 access_token 再重试，其余 err_code（含 429 与各业务频控码）
+一律立即抛出。重试消息类接口时 SDK 复用同一份请求体，即同一 `msg_id` + `msg_seq`——官方要求重发必须复用这个组合（平台按组合去重）。
+
 网关侧的错误看关闭码：`WsCloseCode.canResume(code)`（仅 4008/4009 可 RESUME）、
 `canIdentify(code)`、`isConfigFatal(code)`（改配置或补权限才会好，重连不自愈）、
 `isFatal(code)`（4914 已下架 / 4915 已封禁，必须停止连接）。
@@ -485,15 +492,25 @@ client.bus().on(GenericEvent.class).register(event -> {
 });
 ```
 
-## R13 群聊管理（`client.groupManage()`，官方 16 个接口）
+## R13 群聊管理（`client.groupManage()`，官方 17 个接口）
 
 ```java
-GroupInfo info = client.groupManage().getGroupInfo(groupOpenid);                 // GET，30 QPM，白名单开放
+GroupInfo info = client.groupManage().getGroupInfo(groupOpenid);                 // GET，30 QPS，白名单开放
+                                                                                   // 2026-12-11 起多了 ownerOpenid / ownerUnionOpenid
 Page<GroupMember> members = client.groupManage().getGroupMembers(groupOpenid, null);   // 60 QPM，单页最多 30
 while (members.hasNext()) {                                                       // 游标翻页，nextCursor 回填
     members = client.groupManage().getGroupMembers(groupOpenid, members.getNextCursor());
 }
 GroupMember one = client.groupManage().getGroupMember(groupOpenid, memberOpenid);
+
+// 群公告 + 入群须知（官方 2026-12-11 新增 GET /v2/groups/{group_openid}/announces，30 QPS，白名单开放）
+Page<GroupAnnouncement> announces = client.groupManage().getAnnounces(groupOpenid, null, null);   // limit 默认 10、最大 50
+announces.getItems().forEach(a -> log.info("{} read={} pinned={}",
+        "instruction".equals(a.getType()) ? "入群须知" : "公告", a.getReadCount(), a.getPinned()));
+// type 只有 announcement / instruction；按发布时间倒序，官方说入群须知只在首页出现且排最前；next_cursor 为空即没有更多
+while (announces.hasNext()) {
+    announces = client.groupManage().getAnnounces(groupOpenid, announces.getNextCursor(), null);
+}
 
 client.groupManage().batchRemoveMembers(groupOpenid, List.of(memberOpenid));      // 单次最多 20 人，成功返回 "success"
 client.groupManage().operateBlacklist(groupOpenid, BlacklistUserRequest.add(List.of(memberOpenid)));
@@ -542,6 +559,7 @@ client.groupManage().deleteJoinApprovalStrategy(strategyId);
 
 官方口径：首片**不带** `stream_msg_id`，响应里的 `id` 就是它；后续分片带上该 ID 并把 `index` 递增；
 结束片把 `input_state` 置 10。50 QPS，改已下发前缀要用 replace 模式，否则 40007；频率超限 50002。
+`input_state` 自 2026-12-18 起还有 11（自动建议生成中）与 20（消息发送完成）。
 
 ```java
 client.c2c().sendInputNotify(userOpenid, 10);                                            // 先亮"输入中"
@@ -874,7 +892,8 @@ client.apiPermission().getApiPermissions(guildId);
 client.apiPermission().createApiPermissionDemand(guildId,
         ApiPermissionDemandRequest.of(channelId, "/channels/{channel_id}/messages", "POST"));
 
-// 公告：message_id 有值=置顶某条消息为公告；置空 + announces_type 则整体替换推荐子频道列表
+// 频道公告：【已下线】官方 2026-12-18 起把「创建/删除频道公告」两页标为已下线，说明仅作历史资料，不要再用于新接入
+// 群公告（群聊场景）走 client.groupManage().getAnnounces(...)，见 R13
 client.announcement().createAnnouncement(guildId, GuildAnnouncementRequest.message(channelId, messageId));
 client.announcement().deleteAnnouncement(guildId, messageId);
 client.announcement().deleteRecommendChannelAnnouncements(guildId);
@@ -883,9 +902,65 @@ client.announcement().deleteRecommendChannelAnnouncements(guildId);
 BotInfo botInfo = client.bot().getBot();                                   // GET /users/@me
 List<BotGuild> guilds = client.bot().getGuilds(null, null, 100);
 ShareLinkResponse link = client.bot().generateShareLink("callback-data");  // 加好友链接，callbackData ≤32 字符
-GroupBotState state = client.bot().getGroupBotState(groupOpenid);           // 30 QPM，白名单开放
+GroupBotState state = client.bot().getGroupBotState(groupOpenid);           // 30 QPS，白名单开放
+state.getAdminPermissions();                                                 // 2026-12-11 起：remove_member / recall_others_message / at_all_members + groupAuthorized
 GatewayBotInfo gw = client.gatewayInfo().getGatewayBot();                   // 多分片部署前先看建议的 numShards
 ```
+
+## R24 单聊自动建议 `suggest_prompt`（官方 2026-12-18 新增）
+
+自动建议是消息下方可点击的建议条，用户点击后直接作为消息发出。**只有单聊接口支持**：
+`POST /v2/users/{user_openid}/messages` 的文本（msg_type=0）与 Markdown（msg_type=2）消息，以及
+`POST /v2/users/{user_openid}/stream_messages`；官方发送群聊消息页未定义该字段，群聊请求不要带。
+限制：一条消息最多 3 条、每条最多 20 个汉字、不能为空（SDK 在 setter 里校验条数与非空，超限的官方 err_code 未公布）。
+
+```java
+// 【接口】普通单聊消息带建议：suggest_prompt 是请求体顶层字段，元素结构只有 text
+client.c2c().sendMessage(userOpenid, MessageRequest.markdown(MessageMarkdown.ofContent("今天想看点什么？"))
+        .replyTo(msgId, 1)
+        .suggestPrompt("讲个笑话", "推荐部电影", "今日天气"));
+
+// 【接口】流式打字机：带建议时收尾片必须用 input_state=20（消息发送完成），不能再发 input_state=10
+StreamMessageRequest request = StreamMessageRequest.replaceMarkdown(msgId, "今天天气晴，适合出门。");
+StreamMessageResponse first = client.c2c().sendStream(userOpenid, request.setMsgSeq(1));
+client.c2c().sendStream(userOpenid, request.setStreamMsgId(first.getId())
+        .setContentRaw("今天天气晴，适合出门。要不要一起走走？").setIndex(1)
+        .finishWithSuggest("来段诗", "换个话题"));   // = input_state 20 + suggest_prompt
+```
+
+## R25 群机器人状态与权限变更事件（官方 2026-12-11 新增 4 个）
+
+四个事件都复用 Intent `GROUP_AND_C2C_EVENT`（1<<25），**不需要额外订阅新位**；
+官方 Intents 清单只列了 `GROUP_BOT_RECV_SCOPE_CHANGE`，另外三个只出现在事件页。
+
+```java
+// 【事件】机器人接收群消息范围变化：recv_msg_setting 变化前后值都在事件体里
+client.bus().on(GroupBotRecvScopeChangeEvent.class).register(event -> log.info(
+        "group={} {} → {} op={}", event.getGroupOpenid(), event.getPreviousRecvMsgSetting(),
+        event.getRecvMsgSetting(), event.getOpMemberOpenid()));
+
+// 【事件】群内是否允许机器人主动发消息变化
+client.bus().on(GroupBotProactiveMsgChangeEvent.class).register(event -> log.info(
+        "group={} allow={}（原 {}）", event.getGroupOpenid(),
+        event.getAllowProactiveMsg(), event.getPreviousAllowProactiveMsg()));
+
+// 【事件】机器人在群里的身份变化（owner/admin/member），附带变更后的管理员权限项
+client.bus().on(GroupMemberRoleChangeEvent.class).register(event -> {
+    log.info("group={} member={} {} → {}", event.getGroupOpenid(), event.getMemberOpenid(),
+            event.getPreviousMemberRole(), event.getMemberRole());
+    event.getAdminPermissions().forEach(p ->
+            log.info("permission={} groupAuthorized={}", p.getPermission(), p.getGroupAuthorized()));
+});
+
+// 【事件】机器人管理员权限逐项开关变化
+client.bus().on(GroupBotPermissionChangeEvent.class).register(event ->
+        event.getChanges().forEach(c -> log.info("group={} permission={} enabled={}",
+                event.getGroupOpenid(), c.getPermission(), c.getEnabled())));
+```
+
+迁移提示：`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT` 两个事件官方已在 2026-12-18 **下线**，
+合并进 `GROUP_BOT_RECV_SCOPE_CHANGE`。SDK 仍保留 `GroupMsgReceiveEvent` / `GroupMsgRejectEvent`
+两个类（标了 `@Deprecated`）以兼容存量代码，新代码一律订阅 `GroupBotRecvScopeChangeEvent`。
 
 ## 常用配置项速记
 

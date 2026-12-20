@@ -4,10 +4,14 @@ import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.event.friend.FriendAddEvent;
 import cn.meilinkj.qqbot.core.event.friend.FriendDelEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupAddRobotEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupBotPermissionChangeEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupBotProactiveMsgChangeEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupBotRecvScopeChangeEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupDelRobotEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupJoinRequestEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberAddEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberRemoveEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupMemberRoleChangeEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMsgReceiveEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMsgRejectEvent;
 import cn.meilinkj.qqbot.core.event.guild.AudioOrLiveChannelMemberEvent;
@@ -48,6 +52,11 @@ import java.util.function.Function;
  * 只出现在「事件订阅 Intents」清单里，没有事件体字段规格，因此不凭空建模。
  * OPEN_FORUM_* 与 AUDIO_OR_LIVE_CHANNEL_MEMBER_* 官方给出了示例事件体，已强类型建模，但其 intents 位移值
  * 未出现在官方清单中，故 {@link #getIntent()} 返回 null，订阅方需按平台授予的掩码原始值配置 intents。
+ * 2026-12-11 新增的 GROUP_BOT_PROACTIVE_MSG_CHANGE / GROUP_BOT_RECV_SCOPE_CHANGE /
+ * GROUP_BOT_PERMISSION_CHANGE / GROUP_MEMBER_ROLE_CHANGE 四个事件均复用
+ * {@link Intents#GROUP_AND_C2C_EVENT}（1&lt;&lt;25），官方未给独立位移；其中只有
+ * GROUP_BOT_RECV_SCOPE_CHANGE 被写进了「事件订阅 Intents」清单，另三个仅在各事件页标注归属。
+ * GROUP_MSG_RECEIVE / GROUP_MSG_REJECT 自 2026-12-18 起官方已下线并从 Intents 清单移除。
  */
 public enum EventType {
 
@@ -83,7 +92,21 @@ public enum EventType {
     GROUP_MESSAGE_CREATE(Intents.GROUP_AND_C2C_EVENT, typed(GroupMessageCreateEvent.class)),
     GROUP_ADD_ROBOT(Intents.GROUP_AND_C2C_EVENT, typed(GroupAddRobotEvent.class)),
     GROUP_DEL_ROBOT(Intents.GROUP_AND_C2C_EVENT, typed(GroupDelRobotEvent.class)),
+    GROUP_BOT_PROACTIVE_MSG_CHANGE(Intents.GROUP_AND_C2C_EVENT, typed(GroupBotProactiveMsgChangeEvent.class)),
+    GROUP_BOT_RECV_SCOPE_CHANGE(Intents.GROUP_AND_C2C_EVENT, typed(GroupBotRecvScopeChangeEvent.class)),
+    GROUP_BOT_PERMISSION_CHANGE(Intents.GROUP_AND_C2C_EVENT, typed(GroupBotPermissionChangeEvent.class)),
+    GROUP_MEMBER_ROLE_CHANGE(Intents.GROUP_AND_C2C_EVENT, typed(GroupMemberRoleChangeEvent.class)),
+    /**
+     * @deprecated 官方 2026-12-18 起该事件已下线，合并到 {@link #GROUP_BOT_RECV_SCOPE_CHANGE}；
+     *             注册项保留仅为兼容仍在解析旧事件名的工程，平台不再下发。
+     */
+    @Deprecated
     GROUP_MSG_REJECT(Intents.GROUP_AND_C2C_EVENT, typed(GroupMsgRejectEvent.class)),
+    /**
+     * @deprecated 官方 2026-12-18 起该事件已下线，合并到 {@link #GROUP_BOT_RECV_SCOPE_CHANGE}；
+     *             注册项保留仅为兼容仍在解析旧事件名的工程，平台不再下发。
+     */
+    @Deprecated
     GROUP_MSG_RECEIVE(Intents.GROUP_AND_C2C_EVENT, typed(GroupMsgReceiveEvent.class)),
     SUBSCRIBE_MESSAGE_STATUS(Intents.GROUP_AND_C2C_EVENT, typed(SubscribeMessageStatusEvent.class)),
 

@@ -124,6 +124,44 @@ class RequestSerializationTest {
         assertEquals("1024", json.get("block_size").asText());
     }
 
+    /** 官方 2026-12-18：suggest_prompt 是请求体顶层数组，元素只有 text 字段。 */
+    @Test
+    void suggestPromptOnMessageRequest() {
+        JsonNode json = JsonUtil.tree(JsonUtil.toJson(
+                MessageRequest.markdown(MessageMarkdown.ofContent("# 结果")).suggestPrompt("继续", "换一个")));
+        JsonNode prompts = json.get("suggest_prompt");
+        assertTrue(prompts.isArray());
+        assertEquals(2, prompts.size());
+        assertEquals("继续", prompts.get(0).get("text").asText());
+        assertEquals(1, prompts.get(0).size());
+        assertFalse(JsonUtil.tree(JsonUtil.toJson(MessageRequest.text("hi"))).has("suggest_prompt"));
+
+        assertThrows(IllegalArgumentException.class, () ->
+                MessageRequest.text("hi").suggestPrompt("1", "2", "3", "4"));
+        assertThrows(IllegalArgumentException.class, () -> MessageRequest.text("hi").suggestPrompt(" "));
+    }
+
+    /** 官方：自动建议只能挂在 input_state=20 的流式收尾分片上。 */
+    @Test
+    void suggestPromptOnStreamRequestSentState() {
+        JsonNode json = JsonUtil.tree(JsonUtil.toJson(StreamMessageRequest.replaceMarkdown("MSG1", "正文")
+                .setStreamMsgId("S1").setIndex(1).finishWithSuggest("讲个笑话")));
+        assertEquals(20, json.get("input_state").asInt());
+        assertEquals("讲个笑话", json.get("suggest_prompt").get(0).get("text").asText());
+
+        JsonNode bare = JsonUtil.tree(JsonUtil.toJson(StreamMessageRequest.replaceMarkdown("MSG1", "正文")
+                .setStreamMsgId("S1").setIndex(1).finishWithSuggest()));
+        assertEquals(20, bare.get("input_state").asInt());
+        assertFalse(bare.has("suggest_prompt"));
+
+        assertEquals(11, new StreamMessageRequest()
+                .setInputState(StreamMessageRequest.INPUT_STATE_SUGGEST_GENERATING).getInputState());
+        assertThrows(IllegalArgumentException.class, () -> new StreamMessageRequest().setInputState(21));
+        assertThrows(IllegalArgumentException.class, () -> StreamMessageRequest.replaceMarkdown("M", "x")
+                .setSuggestPrompt(List.of(new SuggestPrompt("a"), new SuggestPrompt("b"),
+                        new SuggestPrompt("c"), new SuggestPrompt("d"))));
+    }
+
     @Test
     void msgSeqAllocatorIncrementsPerMsgId() {
         MsgSeqAllocator allocator = new MsgSeqAllocator();

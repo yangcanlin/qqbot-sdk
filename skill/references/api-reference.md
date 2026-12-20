@@ -64,7 +64,7 @@
 - `BotInfo getBot()` `+async` —— 官方：GET /users/@me（获取机器人信息）；50 QPS。返回 id、名称、头像、share_url、welcome_msg 等。
 - `List<BotGuild> getGuilds()` —— 官方：GET /users/@me/guilds（获取频道列表）；50 QPS，默认单页最多 100 条。
 - `List<BotGuild> getGuilds(String before, String after, Integer limit)` —— 分页获取机器人加入的频道列表。 before 读取此 guildId 之前的数据（设置时先反序再分页）；after 与 before 同时设置时 after 无效。
-- `GroupBotState getGroupBotState(String groupOpenid)` `+async` —— 官方：GET /v2/groups/{group_openid}/bot_state（获取机器人群内状态）；30 QPM，仅白名单机器人可用（否则 err_code=11253）。 返回入群时间、主动消息开关、接收消息设置、群内角色。
+- `GroupBotState getGroupBotState(String groupOpenid)` `+async` —— 官方：GET /v2/groups/{group_openid}/bot_state（获取机器人群内状态）；30 QPS，仅白名单机器人可用（否则 err_code=11253）。 返回入群时间、主动消息开关、接收消息设置、群内角色，以及 2026-12-11 起新增的管理员权限项 `admin_permissions`。
 - `ShareLinkResponse generateShareLink(String callbackData)` —— 官方：POST /v2/generate_url_link（生成分享链接）；50 QPS，邀请用户添加机器人为好友。 callbackData 可为 null，最长 32 字符，用户添加后透传给开发者。
 
 ### GroupApi — 入口 `client.group()`
@@ -90,7 +90,8 @@
 
 （下表已折叠 `xxxAsync`，并在有异步版的同步方法后标注 `+async`；未标注的只有同步版。）
 
-- `GroupInfo getGroupInfo(String groupOpenid)` `+async` —— 官方：GET /v2/groups/{group_openid}/info（获取群基本信息）；30 QPM，白名单开放，未开通报 err_code=11253。
+- `GroupInfo getGroupInfo(String groupOpenid)` `+async` —— 官方：GET /v2/groups/{group_openid}/info（获取群基本信息）；30 QPS，白名单开放，未开通报 err_code=11253。
+- `Page<GroupAnnouncement> getAnnounces(String groupOpenid, String cursor, Integer limit)` —— 官方：GET /v2/groups/{group_openid}/announces（查询群公告列表）；30 QPS，白名单开放，未开通报 err_code=11253。 返回公告与入群须知的合并列表，按时间倒序；官方说明入群须知仅在首页出现且排在最前， `next_cursor` 为空表示没有更多。`cursor` 首页传 null 或空串，`limit` 默认 10、最大 50。
 - `Page<GroupMember> getGroupMembers(String groupOpenid, String cursor)` —— 官方：GET /v2/groups/{group_openid}/members（获取群成员列表）；60 QPM，白名单，单页最多 30。
 - `GroupMember getGroupMember(String groupOpenid, String memberOpenid)` `+async` —— 官方：GET /v2/groups/{group_openid}/members/{member_openid}（获取群成员信息）；30 QPM，白名单。
 - `String batchRemoveMembers(String groupOpenid, List<String> memberOpenids)` —— 官方：POST /v2/groups/{group_openid}/batch_remove_members（群成员批量移除）；30 QPM，单次最多 20 个；成功返回 "success"。
@@ -111,7 +112,7 @@
 
 （下表已折叠 `xxxAsync`，并在有异步版的同步方法后标注 `+async`；未标注的只有同步版。）
 
-- `SendMessageResponse sendMessage(String userOpenid, MessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）；100 QPS。完整请求体。
+- `SendMessageResponse sendMessage(String userOpenid, MessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）；100 QPS。完整请求体。 文本与 Markdown 消息可携带自动建议 `suggest_prompt`（最多 3 条、每条最多 20 个汉字）， 见 `cn.meilinkj.qqbot.api.request.SuggestPrompt`。
 - `SendMessageResponse sendText(String userOpenid, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）主动文本消息。
 - `SendMessageResponse replyText(String userOpenid, String msgId, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）被动回复，自动分配递增 msg_seq（同一 msg_id 最多 4 次）。 msgId 来自 C2C_MESSAGE_CREATE 事件的 d.id；传入群消息的 d.id 即为「私聊回复群消息发送者」 （2026-11-17 起支持，要求好友关系，次数与群内回复共用上限）。
 - `SendMessageResponse replyMarkdown(String userOpenid, String msgId, String markdown)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）Markdown（msg_type=2）被动回复， 自动分配递增 msg_seq（同一 msg_id 最多 4 次，60 分钟内有效）。时效与次数规则同 `#replyText`。 `msg_id` / `msg_seq` 与 `msg_type` 无关，官方「Markdown 消息（msg_type=2）」 请求示例本身就带这两个字段，所以 Markdown 属于被动回复， 不消耗主动消息额度 ； 2026-04-23 起单聊自定义 Markdown 能力对所有机器人开放，无需申请模板。 需要打字机效果请改用 `#sendStream`：单聊流式只在 `/stream_messages` 端点支持， 群聊不支持流式参数。
@@ -120,7 +121,7 @@
 - `SendMessageResponse replyMarkdownWithKeyboard(String userOpenid, String msgId, String markdown, Keyboard keyboard)` —— Markdown 被动回复并附带内嵌键盘（按钮回调走 `INTERACTION_CREATE` 事件）。
 - `void sendInputNotify(String userOpenid, int seconds)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 input_notify 能力，msg_type=6），展示 seconds 秒（1~60）。
 - `SendMessageResponse sendWakeupText(String userOpenid, String content)` —— 官方：POST /v2/users/{user_openid}/messages（发送单聊消息 is_wakeup=true 互动召回），与被动回复参数互斥。
-- `StreamMessageResponse sendStream(String userOpenid, StreamMessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/stream_messages（流式发送单聊消息）；50 QPS。 首片不传 stream_msg_id，响应里的 id 即 stream_msg_id，后续分片携带它并把 index 递增；结束时把 input_state 置 10。 常见错误码：40007（replace 模式下改动了已下发前缀）、50002（频率限制）。
+- `StreamMessageResponse sendStream(String userOpenid, StreamMessageRequest request)` `+async` —— 官方：POST /v2/users/{user_openid}/stream_messages（流式发送单聊消息）；50 QPS。 首片不传 stream_msg_id，响应里的 id 即 stream_msg_id，后续分片携带它并把 index 递增；结束时把 input_state 置 10。 2026-12-18 起可携带自动建议 `suggest_prompt`（最多 3 条、每条最多 20 个汉字），官方要求只在 input_state=20（消息发送完成）的分片上带，且带建议时正文发完后不能再发 input_state=10， 见 `cn.meilinkj.qqbot.api.request.StreamMessageRequest#finishWithSuggest(String...)`。 常见错误码：40007（replace 模式下改动了已下发前缀）、50002（频率限制）。
 - `UserInfo getUserInfo(String userOpenid)` `+async` —— 官方：GET /v2/users/{user_openid}/info（获取用户基本信息）；10 QPS。 用户与机器人无好友关系时返回 err_code=40184001。
 - `SendMessageResponse sendImageByUrl(String userOpenid, String imageUrl)` —— 官方：POST files + POST messages（上传单聊富媒体并发送图片消息，file_type=1）一步完成。
 - `void recall(String userOpenid, String messageId)` `+async` —— 官方：DELETE /v2/users/{user_openid}/messages/{message_id}（撤回单聊消息）；仅支持 2 分钟内。
@@ -196,8 +197,8 @@
 
 （下表已折叠 `xxxAsync`，并在有异步版的同步方法后标注 `+async`；未标注的只有同步版。）
 
-- `GuildAnnouncement createAnnouncement(String guildId, GuildAnnouncementRequest request)` `+async` —— 官方：POST /guilds/{guild_id}/announces（创建频道公告），创建频道全局公告。 `message_id` 有值则优选将某条消息设置为成员公告（此时 channel_id 必填）； 推荐子频道类型公告请将 message_id 置空并设置 announces_type 与 recommend_channels，会一次全部替换推荐子频道列表。
-- `void deleteAnnouncement(String guildId, String messageId)` `+async` —— 官方：DELETE /guilds/{guild_id}/announces/{message_id}（删除频道公告），删除指定 message_id 的全局公告；成功 204 无响应体。 message_id 有值时官方会校验其合法性；若不校验 message_id（例如删除推荐子频道类型的公告），请传哨兵值 `all`， 可直接使用 `#deleteRecommendChannelAnnouncements(String)`。
+- `GuildAnnouncement createAnnouncement(String guildId, GuildAnnouncementRequest request)` `+async` —— 官方：POST /guilds/{guild_id}/announces（创建频道公告），创建频道全局公告。官方 2026-12-18 起该接口已下线，说明仅作历史资料。 `message_id` 有值则优选将某条消息设置为成员公告（此时 channel_id 必填）； 推荐子频道类型公告请将 message_id 置空并设置 announces_type 与 recommend_channels，会一次全部替换推荐子频道列表。
+- `void deleteAnnouncement(String guildId, String messageId)` `+async` —— 官方：DELETE /guilds/{guild_id}/announces/{message_id}（删除频道公告），删除指定 message_id 的全局公告；成功 204 无响应体。 官方 2026-12-18 起该接口已下线，说明仅作历史资料。 message_id 有值时官方会校验其合法性；若不校验 message_id（例如删除推荐子频道类型的公告），请传哨兵值 `all`， 可直接使用 `#deleteRecommendChannelAnnouncements(String)`。
 - `void deleteRecommendChannelAnnouncements(String guildId)` `+async` —— 官方：DELETE /guilds/{guild_id}/announces/all —— 删除推荐子频道类型的频道公告（message_id 传 all）。
 
 ### PinApi — 入口 `client.pin()`
@@ -406,7 +407,7 @@
 
 ### MessageRequest
 工厂：`text(String content)`；`markdown(MessageMarkdown markdown)`；`media(String fileInfo)`；`card(MessageCard card)`
-字段：`msg_type`: Integer、`content`: String、`markdown`: MessageMarkdown、`keyboard`: Keyboard、`msg_id`: String、`event_id`: String、`msg_seq`: Integer、`media`: MediaInfo、`message_reference`: V2MessageReference、`card`: MessageCard、`is_wakeup`: Boolean、`input_notify`: InputNotify
+字段：`msg_type`: Integer、`content`: String、`markdown`: MessageMarkdown、`keyboard`: Keyboard、`msg_id`: String、`event_id`: String、`msg_seq`: Integer、`media`: MediaInfo、`message_reference`: V2MessageReference、`card`: MessageCard、`is_wakeup`: Boolean、`input_notify`: InputNotify、`suggest_prompt`: List<SuggestPrompt>
 
 ### MuteSettingRequest
 工厂：`muteTo(String memberOpenid, String muteExpireAt)`；`unmute(String memberOpenid)`
@@ -446,11 +447,15 @@
 
 ### StreamMessageRequest
 工厂：`appendText(String msgId, String contentRaw)`；`replaceMarkdown(String msgId, String fullContent)`
-字段：`input_mode`: String、`input_state`: Integer、`index`: Integer、`content_type`: String、`content_raw`: String、`event_id`: String、`msg_id`: String、`stream_msg_id`: String、`msg_seq`: Integer、`is_wakeup`: Boolean
+字段：`input_mode`: String、`input_state`: Integer、`index`: Integer、`content_type`: String、`content_raw`: String、`event_id`: String、`msg_id`: String、`stream_msg_id`: String、`msg_seq`: Integer、`is_wakeup`: Boolean、`suggest_prompt`: List<SuggestPrompt>
 
 ### SubMenuItem
 工厂：`sendMessage(String name, String content)`；`link(String name, String url)`
 字段：`name`: String、`type`: String、`send_message`: String、`link`: String
+
+### SuggestPrompt
+工厂：`of(String text)`
+字段：`text`: String
 
 ### ThreadPublishRequest
 工厂：`of(String title, String content, int format)`
@@ -652,6 +657,10 @@
 | `GROUP_MESSAGE_CREATE` | `GROUP_AND_C2C_EVENT` | GroupMessageCreateEvent |
 | `GROUP_ADD_ROBOT` | `GROUP_AND_C2C_EVENT` | GroupAddRobotEvent |
 | `GROUP_DEL_ROBOT` | `GROUP_AND_C2C_EVENT` | GroupDelRobotEvent |
+| `GROUP_BOT_PROACTIVE_MSG_CHANGE` | `GROUP_AND_C2C_EVENT` | GroupBotProactiveMsgChangeEvent |
+| `GROUP_BOT_RECV_SCOPE_CHANGE` | `GROUP_AND_C2C_EVENT` | GroupBotRecvScopeChangeEvent |
+| `GROUP_BOT_PERMISSION_CHANGE` | `GROUP_AND_C2C_EVENT` | GroupBotPermissionChangeEvent |
+| `GROUP_MEMBER_ROLE_CHANGE` | `GROUP_AND_C2C_EVENT` | GroupMemberRoleChangeEvent |
 | `GROUP_MSG_REJECT` | `GROUP_AND_C2C_EVENT` | GroupMsgRejectEvent |
 | `GROUP_MSG_RECEIVE` | `GROUP_AND_C2C_EVENT` | GroupMsgReceiveEvent |
 | `SUBSCRIBE_MESSAGE_STATUS` | `GROUP_AND_C2C_EVENT` | SubscribeMessageStatusEvent |
@@ -695,7 +704,7 @@
 | `GUILD_MESSAGE_REACTIONS` | 1<<10 | 1024 | 频道表情表态事件：MESSAGE_REACTION_ADD/REMOVE |
 | `DIRECT_MESSAGE` | 1<<12 | 4096 | 频道私信事件：DIRECT_MESSAGE_CREATE、DIRECT_MESSAGE_DELETE |
 | `GROUP_MEMBER_EVENT` | 1<<24 | 16777216 | 群成员事件：GROUP_MEMBER_ADD/REMOVE、GROUP_JOIN_REQUEST |
-| `GROUP_AND_C2C_EVENT` | 1<<25 | 33554432 | QQ 群聊与单聊事件：GROUP_AT_MESSAGE_CREATE、C2C_MESSAGE_CREATE、FRIEND_ADD 等 |
+| `GROUP_AND_C2C_EVENT` | 1<<25 | 33554432 | QQ 群聊与单聊事件：GROUP_AT_MESSAGE_CREATE、C2C_MESSAGE_CREATE、FRIEND_ADD、 GROUP_BOT_RECV_SCOPE_CHANGE 等。 2026-12-11 新增的 GROUP_BOT_PROACTIVE_MSG_CHANGE / GROUP_BOT_PERMISSION_CHANGE / GROUP_MEMBER_ROLE_CHANGE 也归属本位，但官方 Intents 清单未列出； GROUP_MSG_RECEIVE / GROUP_MSG_REJECT 已于 2026-12-18 下线并从官方清单移除。 |
 | `INTERACTION` | 1<<26 | 67108864 | 互动事件：INTERACTION_CREATE |
 | `MESSAGE_AUDIT` | 1<<27 | 134217728 | 消息审核事件：MESSAGE_AUDIT_PASS/REJECT |
 | `FORUMS_EVENT` | 1<<28 | 268435456 | 私域论坛事件：FORUM_THREAD/POST/REPLY_* |
@@ -743,7 +752,10 @@
 - `String getTraceId()`
 - `String getRawBody()`
 - `boolean isPendingAudit()` —— 304023/304024：推送/回复消息异步调用成功，等待人工审核（HTTP 201/202）。 见 发送子频道消息-错误码
-- `boolean isRateLimited()` —— 429：频率限制。
+- `boolean isRateLimited()` —— 429：频率限制。官方 2026-12-18「错误处理与重试策略」把频控类错误排除在可重试白名单之外， SDK 因此不再对 429 自动重试，需业务侧降低发送频率或改走被动回复。
+- `boolean isServerError()` —— 50000000~59999999：服务端内部错误。官方列为可重试，要求指数退避（1s、2s、4s…）加随机抖动并设总次数上限。 见 错误处理与重试策略
+- `boolean isTokenInvalid()` —— 40011027：AccessToken 无效或过期。官方要求重新调用获取 access_token 接口拿到新凭证后再重试。
+- `boolean isRetryable()` —— 官方可重试白名单：仅 `#isServerError()` 与 `#isTokenInvalid()` 两类， 其余 err_code（含 429 与各业务频控码）一律不可重试；无限重试会被平台暂停该机器人的接口能力。
 - `boolean isRecalledByOtherMember()` —— 40064009：撤回的群消息已被**其他成员**撤回。 官方自 2026-11-27 起用独立错误码区分「已被其他成员撤回」与「已被本机器人撤回」， 见 撤回群聊消息-错误码
 - `boolean isAlreadyRecalledByBot()` —— 40064010：群消息已被本机器人撤回，无法重复操作。判断口径同 `#isRecalledByOtherMember()`。
 - `boolean isRecallWindowExceeded()` —— 40064004：已超出群消息撤回时限（消息发送超过 2 分钟）。
@@ -789,7 +801,7 @@
 - `void removeGatewayLifecycle(GatewayLifecycleListener listener)` —— 注销网关生命周期回调。
 - `BotApi bot()` —— 官方：机器人章节接口 GET /users/@me、GET /users/@me/guilds、GET /v2/groups/{group_openid}/bot_state、POST /v2/generate_url_link（详情/频道列表/群内状态/分享链接）。
 - `GroupApi group()` —— 官方：消息收发/群聊接口 POST /v2/groups/{group_openid}/messages、DELETE .../messages/{message_id}、POST .../files（发消息/撤回/富媒体上传）。
-- `GroupManageApi groupManage()` —— 官方：群聊管理章节 16 个接口（群信息/群成员/批量移除/黑名单/禁言/入群申请与审批/自动审批策略）。
+- `GroupManageApi groupManage()` —— 官方：群聊管理章节 17 个接口（群信息/群公告列表/群成员/批量移除/黑名单/禁言/入群申请与审批/自动审批策略）。
 - `C2CApi c2c()` —— 官方：消息收发/单聊接口 POST /v2/users/{user_openid}/messages、.../stream_messages、DELETE .../messages/{message_id}、POST .../files、GET .../info（发消息/流式/撤回/富媒体/用户信息，含输入中与唤醒消息）。
 - `ChannelApi channel()` —— 官方：消息收发/频道接口 POST /channels/{channel_id}/messages、DELETE .../messages/{message_id}、POST /users/@me/dms、POST /dms/{guild_id}/messages（子频道与私信）。
 - `InteractionApi interaction()` —— 官方：PUT /interactions/{interaction_id}（互动事件响应，按钮点击回执）。
@@ -801,7 +813,7 @@
 - `GuildRoleApi guildRole()` —— 官方：频道管理/身份组管理 6 个接口（身份组列表/创建/修改/删除/成员加组/成员退组），role_id=5 加退组需带子频道。
 - `ChannelPermissionApi channelPermission()` —— 官方：频道管理/子频道权限 4 个接口（用户权限与身份组权限的查询/修改，add/remove 双位掩码，修改成功返回 204）。
 - `GuildSpeakApi guildSpeak()` —— 官方：频道管理/发言管理 4 个接口（消息频率设置查询、全员/指定成员/批量成员禁言，mute_seconds 为秒字符串）。
-- `AnnouncementApi announcement()` —— 官方：频道管理/公告 2 个接口（创建频道公告、删除公告，message_id 支持 all 哨兵清空）。
+- `AnnouncementApi announcement()` —— 官方：频道管理/公告 2 个接口（创建频道公告、删除公告，message_id 支持 all 哨兵清空）。 官方 2026-12-18 起把这两个接口标注为【已下线】，说明仅作历史资料保留。
 - `PinApi pin()` —— 官方：频道管理/精华消息 3 个接口（添加/删除/获取精华，单频道上限 20 条）。
 - `ReactionApi reaction()` —— 官方：消息收发/表情表态 3 个接口（发表/删除表态成功 204，获取表态用户列表用 cookie 翻页），仅频道场景。
 - `ScheduleApi schedule()` —— 官方：频道管理/日程 5 个接口（日程列表/详情/创建/修改/删除，since 为毫秒时间戳）。

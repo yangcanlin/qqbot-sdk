@@ -131,7 +131,7 @@ public class QQBotClient implements AutoCloseable {
         return groupApi;
     }
 
-    /** 官方：群聊管理章节 16 个接口（群信息/群成员/批量移除/黑名单/禁言/入群申请与审批/自动审批策略）。 */
+    /** 官方：群聊管理章节 17 个接口（群信息/群公告列表/群成员/批量移除/黑名单/禁言/入群申请与审批/自动审批策略）。 */
     public GroupManageApi groupManage() {
         return groupManageApi;
     }
@@ -191,7 +191,14 @@ public class QQBotClient implements AutoCloseable {
         return guildSpeakApi;
     }
 
-    /** 官方：频道管理/公告 2 个接口（创建频道公告、删除公告，message_id 支持 all 哨兵清空）。 */
+    /**
+     * 官方：频道管理/公告 2 个接口（创建频道公告、删除公告，message_id 支持 all 哨兵清空）。
+     * 官方 2026-12-18 起把这两个接口标注为【已下线】，说明仅作历史资料保留。
+     *
+     * @deprecated 官方已下线频道级公告接口；群公告用 {@link #groupManage()} 的
+     *             {@link GroupManageApi#getAnnounces(String, String, Integer)}
+     */
+    @Deprecated
     public AnnouncementApi announcement() {
         return announcementApi;
     }

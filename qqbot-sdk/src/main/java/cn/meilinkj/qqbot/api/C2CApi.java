@@ -64,6 +64,8 @@ public class C2CApi {
 
     /**
      * 官方：POST /v2/users/{user_openid}/messages（发送单聊消息）；100 QPS。完整请求体。
+     * 文本与 Markdown 消息可携带自动建议 {@code suggest_prompt}（最多 3 条、每条最多 20 个汉字），
+     * 见 {@link cn.meilinkj.qqbot.api.request.SuggestPrompt}。
      * <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html">文档</a>
      */
     public SendMessageResponse sendMessage(String userOpenid, MessageRequest request) {
@@ -149,6 +151,9 @@ public class C2CApi {
     /**
      * 官方：POST /v2/users/{user_openid}/stream_messages（流式发送单聊消息）；50 QPS。
      * 首片不传 stream_msg_id，响应里的 id 即 stream_msg_id，后续分片携带它并把 index 递增；结束时把 input_state 置 10。
+     * 2026-12-18 起可携带自动建议 {@code suggest_prompt}（最多 3 条、每条最多 20 个汉字），官方要求只在
+     * input_state=20（消息发送完成）的分片上带，且带建议时正文发完后不能再发 input_state=10，
+     * 见 {@link cn.meilinkj.qqbot.api.request.StreamMessageRequest#finishWithSuggest(String...)}。
      * 常见错误码：40007（replace 模式下改动了已下发前缀）、50002（频率限制）。
      * <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_stream_messages.post.html">文档</a>
      */

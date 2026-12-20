@@ -10,6 +10,7 @@ import cn.meilinkj.qqbot.api.request.MuteSettingRequest;
 import cn.meilinkj.qqbot.api.request.StrategyWhitelistUsersRequest;
 import cn.meilinkj.qqbot.api.response.BlacklistEntry;
 import cn.meilinkj.qqbot.api.response.BlacklistOperateResult;
+import cn.meilinkj.qqbot.api.response.GroupAnnouncement;
 import cn.meilinkj.qqbot.api.response.GroupInfo;
 import cn.meilinkj.qqbot.api.response.GroupMember;
 import cn.meilinkj.qqbot.api.response.JoinApprovalStrategy;
@@ -30,11 +31,13 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * 群聊管理接口，对齐官方「服务端接口/群聊管理」章节（群信息/群成员/黑名单/禁言/入群申请/自动审批策略）。
+ * 群聊管理接口，对齐官方「服务端接口/群聊管理」章节（群信息/群公告/群成员/黑名单/禁言/入群申请/自动审批策略）。
  *
  * <ul>
- *   <li>获取群基本信息：GET /v2/groups/{group_openid}/info（30 QPM，白名单开放，否则 err_code=11253）
+ *   <li>获取群基本信息：GET /v2/groups/{group_openid}/info（30 QPS，白名单开放，否则 err_code=11253）
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_info.get.html">文档</a></li>
+ *   <li>查询群公告列表：GET /v2/groups/{group_openid}/announces（30 QPS，白名单，limit 默认 10 最大 50，返回公告与入群须知）
+ *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html">文档</a></li>
  *   <li>获取群成员列表：GET /v2/groups/{group_openid}/members（60 QPM，白名单，单页最多 30）
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_members.get.html">文档</a></li>
  *   <li>获取群成员信息：GET /v2/groups/{group_openid}/members/{member_openid}（30 QPM，白名单）
@@ -70,6 +73,7 @@ import java.util.concurrent.CompletableFuture;
 public class GroupManageApi {
 
     private static final int MAX_REMOVE_MEMBER_SIZE = 20;
+    private static final int MAX_ANNOUNCE_LIMIT = 50;
     private static final String STRATEGY_BASE = "/v2/groups/join_approval_strategy";
 
     private final HttpApiClient http;
@@ -94,7 +98,7 @@ public class GroupManageApi {
         return STRATEGY_BASE + "/" + strategyId;
     }
 
-    /** 官方：GET /v2/groups/{group_openid}/info（获取群基本信息）；30 QPM，白名单开放，未开通报 err_code=11253。 */
+    /** 官方：GET /v2/groups/{group_openid}/info（获取群基本信息）；30 QPS，白名单开放，未开通报 err_code=11253。 */
     public GroupInfo getGroupInfo(String groupOpenid) {
         return http.get(base(groupOpenid) + "/info", GroupInfo.class);
     }
@@ -102,6 +106,23 @@ public class GroupManageApi {
     /** 官方：GET /v2/groups/{group_openid}/info（获取群基本信息）异步版。 */
     public CompletableFuture<GroupInfo> getGroupInfoAsync(String groupOpenid) {
         return http.getAsync(base(groupOpenid) + "/info", GroupInfo.class);
+    }
+
+    /**
+     * 官方：GET /v2/groups/{group_openid}/announces（查询群公告列表）；30 QPS，白名单开放，未开通报 err_code=11253。
+     *
+     * <p>返回公告与入群须知的合并列表，按时间倒序；官方说明入群须知仅在首页出现且排在最前，
+     * {@code next_cursor} 为空表示没有更多。{@code cursor} 首页传 null 或空串，{@code limit} 默认 10、最大 50。</p>
+     */
+    public Page<GroupAnnouncement> getAnnounces(String groupOpenid, String cursor, Integer limit) {
+        if (limit != null && (limit < 1 || limit > MAX_ANNOUNCE_LIMIT)) {
+            throw new IllegalArgumentException("limit 取值范围为 1~" + MAX_ANNOUNCE_LIMIT);
+        }
+        StringBuilder query = Paging.cursor(cursor);
+        Paging.add(query, "limit", limit == null ? null : String.valueOf(limit));
+        JsonNode node = http.executeRaw("GET", base(groupOpenid) + "/announces" + query, null);
+        return Paging.page(node, "announces", items -> JsonUtil.mapper().convertValue(items, new TypeReference<List<GroupAnnouncement>>() {
+        }));
     }
 
     /** 官方：GET /v2/groups/{group_openid}/members（获取群成员列表）；60 QPM，白名单，单页最多 30。 */

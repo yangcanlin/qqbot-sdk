@@ -9,6 +9,7 @@ import cn.meilinkj.qqbot.api.request.StrategyGroupAction;
 import cn.meilinkj.qqbot.api.request.StrategyWhitelistUsersRequest;
 import cn.meilinkj.qqbot.api.response.BlacklistEntry;
 import cn.meilinkj.qqbot.api.response.BlacklistOperateResult;
+import cn.meilinkj.qqbot.api.response.GroupAnnouncement;
 import cn.meilinkj.qqbot.api.response.GroupInfo;
 import cn.meilinkj.qqbot.api.response.GroupMember;
 import cn.meilinkj.qqbot.api.response.JoinApprovalStrategy;
@@ -38,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 群聊管理接口路径、请求体与分页解析测试，对齐官方「服务端接口/群聊管理」16 个端点。
+ * 群聊管理接口路径、请求体与分页解析测试，对齐官方「服务端接口/群聊管理」17 个端点。
  */
 class GroupManageApiTest {
 
@@ -256,5 +257,55 @@ class GroupManageApiTest {
         assertEquals(2, JsonUtil.tree(wl.getBody().readUtf8()).get("whitelist_users").size());
         assertEquals(2, whitelist.getWhitelistUserCount());
         assertThrows(IllegalArgumentException.class, () -> manage.deleteJoinApprovalStrategy(" "));
+    }
+
+    /** 官方 2026-12-11 新增：GET /v2/groups/{group_openid}/announces（公告 + 入群须知，游标分页）。 */
+    @Test
+    void groupAnnounceList() throws Exception {
+        enqueueOk("{\"announces\":["
+                + "{\"content\":\"入群须知测试\",\"publish_time\":\"2026-12-03T16:20:34+08:00\",\"pinned\":false,"
+                + "\"publisher_openid\":\"B5D2C8A1E4F6A2C8D0E2F4A6B8C0D2E4\",\"publisher_name\":\"abcdef\",\"read_count\":0,"
+                + "\"images\":[],\"type\":\"instruction\"},"
+                + "{\"content\":\"公告测试\",\"publish_time\":\"2026-12-03T16:31:08+08:00\",\"pinned\":true,"
+                + "\"publisher_openid\":\"B5D2C8A1E4F6A2C8D0E2F4A6B8C0D2E4\",\"publisher_name\":\"xxx\",\"read_count\":2,"
+                + "\"images\":[\"https://gdynamic.qpic.cn/gdynamic/fPbP01GTfeHw2iaJTNckH61SxZ3wMHCSKERzS5LjGRGw/628\"],"
+                + "\"type\":\"announcement\"}],\"next_cursor\":\"\"}");
+        Page<GroupAnnouncement> page = manage.getAnnounces("G1", null, null);
+        server.takeRequest();
+        RecordedRequest list = server.takeRequest();
+        assertEquals("GET", list.getMethod());
+        assertEquals("/v2/groups/G1/announces", list.getPath());
+        assertEquals(2, page.getItems().size());
+        GroupAnnouncement instruction = page.getItems().get(0);
+        assertEquals("instruction", instruction.getType());
+        assertEquals(Boolean.FALSE, instruction.getPinned());
+        assertEquals(0, instruction.getReadCount());
+        assertTrue(instruction.getImages().isEmpty());
+        GroupAnnouncement announce = page.getItems().get(1);
+        assertEquals("announcement", announce.getType());
+        assertEquals(Boolean.TRUE, announce.getPinned());
+        assertEquals(2, announce.getReadCount());
+        assertEquals("https://gdynamic.qpic.cn/gdynamic/fPbP01GTfeHw2iaJTNckH61SxZ3wMHCSKERzS5LjGRGw/628",
+                announce.getImages().get(0));
+        // 官方：next_cursor 为空表示没有更多
+        assertFalse(page.hasNext());
+
+        enqueueOk("{\"announces\":[],\"next_cursor\":\"C2\"}");
+        Page<GroupAnnouncement> next = manage.getAnnounces("G1", "C1", 50);
+        RecordedRequest paged = server.takeRequest();
+        assertEquals("/v2/groups/G1/announces?cursor=C1&limit=50", paged.getPath());
+        assertTrue(next.hasNext());
+        assertThrows(IllegalArgumentException.class, () -> manage.getAnnounces("G1", null, 51));
+        assertThrows(IllegalArgumentException.class, () -> manage.getAnnounces("G1", null, 0));
+    }
+
+    /** 官方 2026-12-11 起群信息新增 owner_openid / owner_union_openid。 */
+    @Test
+    void groupInfoOwnerFields() {
+        enqueueOk("{\"group_openid\":\"G1\",\"group_name\":\"读书分享会\",\"owner_openid\":\"B5D2C8A1E4F6A2C8D0E2F4A6B8C0D2E4\","
+                + "\"owner_union_openid\":\"U_9F3A7C21B4D5E6F7A8B9C0D1E2F3A4B5\"}");
+        GroupInfo info = manage.getGroupInfo("G1");
+        assertEquals("B5D2C8A1E4F6A2C8D0E2F4A6B8C0D2E4", info.getOwnerOpenid());
+        assertEquals("U_9F3A7C21B4D5E6F7A8B9C0D1E2F3A4B5", info.getOwnerUnionOpenid());
     }
 }

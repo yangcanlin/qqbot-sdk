@@ -282,7 +282,11 @@ class ApiPathTest {
 
     @Test
     void botGroupStateAndShareLink() throws Exception {
-        enqueueOk("{\"member_openid\":\"B1\",\"joined_at\":\"2025-06-15T14:30:00+08:00\",\"allow_proactive_msg\":false,\"recv_msg_setting\":\"only_mention\",\"member_role\":\"admin\"}");
+        enqueueOk("{\"member_openid\":\"B1\",\"joined_at\":\"2025-06-15T14:30:00+08:00\",\"allow_proactive_msg\":false,"
+                + "\"recv_msg_setting\":\"only_mention\",\"member_role\":\"admin\",\"admin_permissions\":["
+                + "{\"permission\":\"remove_member\",\"group_authorized\":true},"
+                + "{\"permission\":\"recall_others_message\",\"group_authorized\":true},"
+                + "{\"permission\":\"at_all_members\",\"group_authorized\":false}]}");
         GroupBotState state = bot.getGroupBotState("G1");
         server.takeRequest();
         RecordedRequest request = server.takeRequest();
@@ -291,6 +295,12 @@ class ApiPathTest {
         assertEquals("only_mention", state.getRecvMsgSetting());
         assertEquals("admin", state.getMemberRole());
         assertEquals(Boolean.FALSE, state.isAllowProactiveMsg());
+        // 官方 2026-12-11 新增 admin_permissions：权限项 + 群主授权状态
+        assertEquals(3, state.getAdminPermissions().size());
+        assertEquals("remove_member", state.getAdminPermissions().get(0).getPermission());
+        assertEquals(Boolean.TRUE, state.getAdminPermissions().get(0).getGroupAuthorized());
+        assertEquals("at_all_members", state.getAdminPermissions().get(2).getPermission());
+        assertEquals(Boolean.FALSE, state.getAdminPermissions().get(2).getGroupAuthorized());
         assertThrows(IllegalArgumentException.class, () -> bot.getGroupBotState(" "));
 
         enqueueOk("{\"data\":{\"url\":\"https://qun.qq.com/qunpro/robot/qunshare?data=xxx\"}}");

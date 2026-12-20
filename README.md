@@ -2,15 +2,15 @@
 
 > **📌 主仓库在 [Gitee](https://gitee.com/meilinkj/qqbot-sdk)**：代码更新、[Issues](https://gitee.com/meilinkj/qqbot-sdk/issues)、[PR](https://gitee.com/meilinkj/qqbot-sdk/pulls) 请全部前往 Gitee，GitHub 仅为自动同步镜像。📚 **完整文档见 [Gitee Wiki](https://gitee.com/meilinkj/qqbot-sdk/wikis/00-home)**。
 >
-> 最后修改时间：2026-12-14 09:55:09
+> 最后修改时间：2026-12-20 22:45:12
 
 严格对齐 [QQ 机器人官方开发文档（api-v2）](https://bot.q.qq.com/wiki/develop/api-v2/) 的 Java SDK，**不兼容 OneBot / Simbot / NapCat / SnowLuma 等非官方协议**。官方有的接口大类，SDK 按同一条线组织：
 
-- **消息收发**：群聊 @回复、单聊 C2C（含流式打字机消息）、频道消息与私信、富媒体图片视频语音文件（URL 直传 / 二进制 / 分片 / 素材库引用）、Markdown 与图文卡片（群聊与单聊均支持 `replyMarkdown` 被动回复）、按钮互动与回执、撤回与引用回复（撤回失败可用 `ApiException` 判定区分被其他成员撤回 / 已被本机器人撤回 / 超出时限）
-- **管理能力**：群聊管理（群信息与成员 / 黑名单 / 禁言 / 入群申请审批 / 自动审批策略）、频道管理（子频道增删改查、频道成员、身份组与子频道权限、发言禁言、公告、精华消息、日程、音频麦位、论坛帖子、接口授权）、机器人信息（详情 / 频道列表 / 群内状态 / 分享链接）、自定义菜单与指令面板、表情表态
-- **事件与网关**：58 个官方事件名全覆盖（强类型事件 + `GenericEvent` / `onRaw` 兜底）；AccessToken 自动刷新，网关心跳 / 指数退避重连 / 会话 Resume，配置类与不可恢复关闭码可判定，凭证永久错误自动停连并回调生命周期
+- **消息收发**：群聊 @回复、单聊 C2C（含流式打字机消息与 **自动建议 `suggest_prompt`**）、频道消息与私信、富媒体图片视频语音文件（URL 直传 / 二进制 / 分片 / 素材库引用）、Markdown 与图文卡片（群聊与单聊均支持 `replyMarkdown` 被动回复）、按钮互动与回执、撤回与引用回复（撤回失败可用 `ApiException` 判定区分被其他成员撤回 / 已被本机器人撤回 / 超出时限）
+- **管理能力**：群聊管理（群信息与群主 / 成员 / 黑名单 / 禁言 / 入群申请审批 / 自动审批策略 / **群公告与入群须知列表**）、频道管理（子频道增删改查、频道成员、身份组与子频道权限、发言禁言、公告、精华消息、日程、音频麦位、论坛帖子、接口授权）、机器人信息（详情 / 频道列表 / 群内状态含 **管理员权限项 `admin_permissions`** / 分享链接）、自定义菜单与指令面板、表情表态
+- **事件与网关**：**62 个官方事件名**全覆盖（强类型事件 + `GenericEvent` / `onRaw` 兜底），含 2026-12-11 新增的群机器人接收范围 / 主动消息许可 / 群身份 / 群管理员权限 4 个变更事件；AccessToken 自动刷新，网关心跳 / 指数退避重连 / 会话 Resume，配置类与不可恢复关闭码可判定，凭证永久错误自动停连并回调生命周期
 - **运行时**：事件总线 `client.bus()` 统一入口——顺序、拦截器与 `Decision`、按会话分区串行、待决超时、去重、句柄与统计；`QQBotManager` + `QQBotConfigSource` 管多台机器人并支持运行期热更新与 `passive` 主备，配置留空即零实例启动、机器人由管理界面在运行期动态增删；`QQBotPlugin` 把一组订阅与拦截规则做成可装卸插件
-- **工程化**：Java 17+，轻量依赖（Jackson 3 + OkHttp + Java-WebSocket + SLF4J），core 与 api 合并为**单一构件**；同步方法按需提供 `xxxAsync` 异步版；Spring Boot 3 Starter 支持两级配置与注解式 `@QQBotListener` / `@QQBotInterceptor` / `@QQBotLifecycle`；217 项单元测试，Apache License 2.0
+- **工程化**：Java 17+，轻量依赖（Jackson 3 + OkHttp + Java-WebSocket + SLF4J），core 与 api 合并为**单一构件**；同步方法按需提供 `xxxAsync` 异步版；HTTP 重试严格对齐官方「错误处理与重试策略」白名单（仅服务端内部错误 `50000000~59999999` 退避重试、`40011027` 换新 access_token 后重试，**429 频控不自动重试**）；Spring Boot 3 Starter 支持两级配置与注解式 `@QQBotListener` / `@QQBotInterceptor` / `@QQBotLifecycle`；224 项单元测试，Apache License 2.0
 
 ## 安装
 
@@ -64,13 +64,13 @@ Wiki 按**十章 55 页**专题组织：从「这是什么、五分钟跑通」�
 - [07-Spring-Boot集成](https://gitee.com/meilinkj/qqbot-sdk/wikis/07-Spring-Boot集成/01-依赖与自动装配)：依赖与自动装配 · 配置与多实例继承 · 注解式与接口式订阅 · Bean 注入与健康检查
 - [08-多机器人与插件](https://gitee.com/meilinkj/qqbot-sdk/wikis/08-多机器人与插件/01-QQBot运行时门面)：运行时门面 · 实例编排 · 配置源与动态增删改 · 插件机制
 - [09-运维与排错](https://gitee.com/meilinkj/qqbot-sdk/wikis/09-运维与排错/01-线程与队列调优)：线程与队列调优 · 日志与监控 · 错误码与排查 · 本地联调与测试 · 容量规划与分片部署
-- [10-附录](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/01-API类与官方接口对照表)：[API 类与官方接口对照表](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/01-API类与官方接口对照表)（官方全部服务端接口 → SDK 方法）· [事件名与事件类对照表](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/02-事件名与事件类对照表)（58 个事件名 → intent + 事件类 + 订阅写法）· [错误码与关闭码](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/03-错误码与关闭码) · [版本历史与迁移](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/04-版本历史与迁移) · [示例工程索引](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/05-示例工程索引)
+- [10-附录](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/01-API类与官方接口对照表)：[API 类与官方接口对照表](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/01-API类与官方接口对照表)（官方全部服务端接口 → SDK 方法）· [事件名与事件类对照表](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/02-事件名与事件类对照表)（62 个事件名 → intent + 事件类 + 订阅写法）· [错误码与关闭码](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/03-错误码与关闭码) · [版本历史与迁移](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/04-版本历史与迁移) · [示例工程索引](https://gitee.com/meilinkj/qqbot-sdk/wikis/10-附录/05-示例工程索引)
 
 想直接跑代码：`qqbot-sdk-example` 按 gettingstarted / message / event / manage / gateway / multi / plugin / springboot 分组，每类一个可 `main` 启动的示例。
 
 ## 🤖 给你的 AI 编程助手装上 SDK 知识
 
-AI 编程工具直接写 QQ 机器人代码时容易臆造不存在的方法。本仓库提供 **qqbot-sdk Skill 技能包**：`SKILL.md`（硬约束 + 运行时模型 + 任务导航 + 平台规则速记）+ 全部公开方法签名速查 + 24 个可运行任务模板（R0~R23），签名直接从源码抽取、与构件版本严格一致、随发版重打。
+AI 编程工具直接写 QQ 机器人代码时容易臆造不存在的方法。本仓库提供 **qqbot-sdk Skill 技能包**：`SKILL.md`（硬约束 + 运行时模型 + 任务导航 + 平台规则速记）+ 全部公开方法签名速查 + 26 个可运行任务模板（R0~R25），签名直接从源码抽取、与构件版本严格一致、随发版重打。
 
 下载 [qqbot-sdk-skill.zip](https://gitee.com/meilinkj/qqbot-sdk/raw/main/dist/qqbot-sdk-skill.zip)，解压到对应工具的 skills 目录即可（Trae `~/.trae-cn/skills/qqbot-sdk/`、Claude Code `~/.claude/skills/`、CodeBuddy `.codebuddy/skills/`、Qoder `~/.qoder/skills/`；Trae/CodeBuddy/Qoder 也支持界面里直接导入 zip）。
 

@@ -9,6 +9,11 @@ package cn.meilinkj.qqbot.core.exception;
  */
 public class ApiException extends QQBotException {
 
+    /** 官方「错误处理与重试策略」列出的服务端内部错误码区间下界 */
+    public static final long SERVER_ERROR_MIN = 50000000L;
+    /** 官方「错误处理与重试策略」列出的服务端内部错误码区间上界 */
+    public static final long SERVER_ERROR_MAX = 59999999L;
+
     private final int httpStatus;
     private final long errCode;
     private final String traceId;
@@ -47,9 +52,33 @@ public class ApiException extends QQBotException {
         return errCode == 304023 || errCode == 304024;
     }
 
-    /** 429：频率限制。 */
+    /**
+     * 429：频率限制。官方 2026-12-18「错误处理与重试策略」把频控类错误排除在可重试白名单之外，
+     * SDK 因此不再对 429 自动重试，需业务侧降低发送频率或改走被动回复。
+     */
     public boolean isRateLimited() {
         return httpStatus == 429;
+    }
+
+    /**
+     * 50000000~59999999：服务端内部错误。官方列为可重试，要求指数退避（1s、2s、4s…）加随机抖动并设总次数上限。
+     * 见 <a href="https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html#错误处理与重试策略">错误处理与重试策略</a>
+     */
+    public boolean isServerError() {
+        return errCode >= SERVER_ERROR_MIN && errCode <= SERVER_ERROR_MAX;
+    }
+
+    /** 40011027：AccessToken 无效或过期。官方要求重新调用获取 access_token 接口拿到新凭证后再重试。 */
+    public boolean isTokenInvalid() {
+        return errCode == 40011027;
+    }
+
+    /**
+     * 官方可重试白名单：仅 {@link #isServerError()} 与 {@link #isTokenInvalid()} 两类，
+     * 其余 err_code（含 429 与各业务频控码）一律不可重试；无限重试会被平台暂停该机器人的接口能力。
+     */
+    public boolean isRetryable() {
+        return isServerError() || isTokenInvalid();
     }
 
     /**

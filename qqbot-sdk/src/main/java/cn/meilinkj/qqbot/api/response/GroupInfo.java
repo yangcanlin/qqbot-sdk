@@ -38,6 +38,14 @@ public class GroupInfo {
     @JsonProperty("union_group_openid")
     private String unionGroupOpenid;
 
+    /** 群主 openid（官方 2026-12-11 新增） */
+    @JsonProperty("owner_openid")
+    private String ownerOpenid;
+
+    /** 群主在应用/开放平台下的统一标识，官方描述为「如有」，未给出时为空 */
+    @JsonProperty("owner_union_openid")
+    private String ownerUnionOpenid;
+
     public String getGroupOpenid() {
         return groupOpenid;
     }
@@ -64,5 +72,13 @@ public class GroupInfo {
 
     public String getUnionGroupOpenid() {
         return unionGroupOpenid;
+    }
+
+    public String getOwnerOpenid() {
+        return ownerOpenid;
+    }
+
+    public String getOwnerUnionOpenid() {
+        return ownerUnionOpenid;
     }
 }

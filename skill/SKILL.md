@@ -1,6 +1,6 @@
 ---
 name: qqbot-sdk
-description: 使用 qqbot-sdk（Maven cn.meilinkj.qqbot）进行 QQ 开放平台机器人 Java 开发：事件总线订阅（bus().on / onRaw / intercept / scope）、群聊@回复、单聊 C2C、频道与私信、富媒体图片视频语音文件、素材管理与 Markdown 引图、按钮互动回执、消息撤回与引用、群聊管理（群成员/黑名单/禁言/入群审批/自动审批策略）、频道与子频道管理（增删改子频道/频道成员/身份组与权限/禁言/公告/精华/日程/音频/论坛帖子/接口授权）、自定义菜单与指令面板、单聊流式打字机消息、多机器人实例（QQBotManager + QQBotConfigSource + passive 主备 + 运行期热更新 + 零实例启动后由界面动态添加）、功能插件热插拔（QQBotPlugin + QQBotScope）、网关生命周期与错误码判定、Spring Boot 3 接入（qqbot.shared + qqbot.bots.<实例名> 两级配置、@QQBotListener / @QQBotInterceptor / @QQBotLifecycle 注解）。当项目依赖 qqbot-sdk / QQBotClient / QQBotManager / QQBotEventBus，或用户要求开发 QQ 机器人功能、排查收不到消息与回复失败问题时使用。仅支持官方 api-v2 协议，禁止 OneBot / Simbot / NapCat 等非官方协议。
+description: 使用 qqbot-sdk（Maven cn.meilinkj.qqbot）进行 QQ 开放平台机器人 Java 开发：事件总线订阅（bus().on / onRaw / intercept / scope）、群聊@回复、单聊 C2C、频道与私信、富媒体图片视频语音文件、素材管理与 Markdown 引图、按钮互动回执、消息撤回与引用、群聊管理（群成员/黑名单/禁言/入群审批/自动审批策略/群公告与入群须知）、频道与子频道管理（增删改子频道/频道成员/身份组与权限/禁言/公告/精华/日程/音频/论坛帖子/接口授权）、自定义菜单与指令面板、单聊流式打字机消息与自动建议、错误码与重试白名单判定、多机器人实例（QQBotManager + QQBotConfigSource + passive 主备 + 运行期热更新 + 零实例启动后由界面动态添加）、功能插件热插拔（QQBotPlugin + QQBotScope）、网关生命周期与错误码判定、Spring Boot 3 接入（qqbot.shared + qqbot.bots.<实例名> 两级配置、@QQBotListener / @QQBotInterceptor / @QQBotLifecycle 注解）。当项目依赖 qqbot-sdk / QQBotClient / QQBotManager / QQBotEventBus，或用户要求开发 QQ 机器人功能、排查收不到消息与回复失败问题时使用。仅支持官方 api-v2 协议，禁止 OneBot / Simbot / NapCat 等非官方协议。
 ---
 
 # qqbot-sdk：QQ 机器人 Java 开发
@@ -86,7 +86,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 
 ## 任务导航
 
-模板编号与 `references/recipes.md` 一一对应（R0~R23），签名与频控查 `references/api-reference.md`：
+模板编号与 `references/recipes.md` 一一对应（R0~R25），签名与频控查 `references/api-reference.md`：
 
 | 用户想做的事 | 用哪个模板 | 关键入口 |
 |---|---|---|
@@ -101,12 +101,13 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 不阻塞事件线程、并发批量发送 | R8 | 只有 api-reference 标了 `+async` 的方法有 `CompletableFuture xxxAsync` |
 | Spring Boot 3 接入 | R9 | `qqbot.shared.*` + `qqbot.bots.<实例名>.*`；注入 `QQBotManager`，客户端走 `manager.get("main").client()` |
 | 注解式订阅 / 拦截 / 生命周期 | R10 | `@QQBotListener`、`@QQBotInterceptor`（返回 `Decision`）、`@QQBotLifecycle` + `GatewayLifecycleEvent.*` |
-| 错误分类、审核分流、限流处理 | R11 | `ApiException.isRateLimited()/isPendingAudit()`、`QQBotAuthException.isFatal()`、`WsCloseCode` |
+| 错误分类、审核分流、限流处理 | R11 | `ApiException.isRateLimited()/isRetryable()/isPendingAudit()`、`QQBotAuthException.isFatal()`、`WsCloseCode` |
 | 撤回失败分情况处理 | R7 | `ApiException.isRecalledByOtherMember()/isAlreadyRecalledByBot()/isRecallWindowExceeded()` |
 | 官方未建模事件兜底 | R12 | `bus().onRaw("事件名", d -> ...)`、`bus().on(GenericEvent.class, e -> e.getRaw())` |
-| 群信息/成员/黑名单/禁言/入群审批 | R13 | `client.groupManage()`（群信息与成员接口仅白名单开放） |
+| 群信息/成员/黑名单/禁言/入群审批/群公告 | R13 | `client.groupManage()`（群信息、群公告等接口仅白名单开放，未开通 `11253`） |
 | 群成员进出事件、入群申请自动审批策略 | R14 | `Intents.GROUP_MEMBER_EVENT`；`GroupJoinRequestEvent` → `approveJoinRequest`；`JoinApprovalStrategy*` |
 | 单聊流式（打字机）输出 | R15 | `c2c().sendStream`，首片不带 `stream_msg_id`、结束 `finish()` 置 `input_state=10` |
+| 单聊回复下挂自动建议按钮 | R24 | `MessageRequest.suggestPrompt(...)`、`StreamMessageRequest.finishWithSuggest(...)`（仅单聊，≤3 条） |
 | 聊天窗口菜单 / 指令面板 | R16 | `menu().setMenu(Menu.of(...))`、`panel().createPanel / updatePanelTarget` |
 | 建分组、增删改子频道 | R17 | `client.channelManage()`（需频道管理员权限） |
 | 频道全员/指定/批量禁言、消息频率 | R18 | `client.guildSpeak()`；`mute_seconds` 是字符串秒，解除传 `GuildMuteRequest.UNMUTE` |
@@ -117,6 +118,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 顺序、分区串行、待决、句柄、统计 | R22 | `order / partitionByConversation / partitionKey / failClosed / DecisionHandle / QQBotHandle / stats` |
 | 公告、精华、表态、日程、音频、帖子、授权链接 | R23 | `announcement() / pin() / reaction() / schedule() / channelAudio() / thread() / apiPermission()` |
 | 机器人自身信息、频道列表、分享链接 | R23 末段 | `client.bot().getBot / getGuilds / getGroupBotState / generateShareLink` |
+| 机器人群身份/权限/接收范围变更事件 | R25 | `GroupBotRecvScopeChangeEvent`、`GroupBotProactiveMsgChangeEvent`、`GroupMemberRoleChangeEvent`、`GroupBotPermissionChangeEvent`（仍走 `GROUP_AND_C2C_EVENT`） |
 
 ## 关键平台规则速记（写代码前先对照）
 
@@ -133,14 +135,16 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 频道发言 | 每子频道 5 条/秒；频道被动回复不需要 msg_seq |
 | 富媒体 | `file_type` 1=图片 2=视频 3=语音 4=文件；二进制直传 ≤5MB，超过走分片 |
 | `msg_type` | 0=文本、2=Markdown、6=输入中（单聊 `input_notify`）、7=富媒体、8=图文卡片 |
-| 群信息/群成员接口 | 白名单开放，未开通报 `err_code=11253` |
-| 群管理批量上限 | 移除/黑名单/禁言单次 ≤20 人；自动审批策略 ≤20 个；白名单号码单次 ≤10000 |
-| 流式消息 | 仅单聊 `POST /v2/users/{openid}/stream_messages`，50 QPS；`input_state` 1=生成中、10=结束；改已下发前缀要用 replace 否则 40007；频控超限 50002 |
+| 群信息/群成员/群公告/群内状态 | 白名单开放，未开通报 `err_code=11253`；群信息、群公告列表、`bot_state` 官方页面均为 **30 QPS**（变更记录 2026-12-11 把 30 次/分上调为 30 次/秒） |
+| 群管理批量上限 | 移除/黑名单/禁言单次 ≤20 人；自动审批策略 ≤20 个；白名单号码单次 ≤10000；群公告单页 ≤50 |
+| HTTP 重试白名单 | 官方 2026-12-18「错误处理与重试策略」：只有服务端内部错误 `50000000~59999999` 指数退避重试、`40011027` 换新 access_token 后重试；**429 及其余 err_code 一律不自动重试**（无限重试会被平台暂停该接口能力）；重试消息接口必须复用同一 `msg_id`+`msg_seq` |
+| 流式消息 | 仅单聊 `POST /v2/users/{openid}/stream_messages`，50 QPS；`input_state` 1=生成中、10=结束、11=自动建议生成中、20=消息发送完成；改已下发前缀要用 replace 否则 40007；频控超限 50002 |
+| 自动建议 `suggest_prompt` | 官方 2026-12-18 新增，**只有单聊** messages（文本/Markdown）与 stream_messages 支持；请求体顶层数组、元素只有 `text`；一条消息 ≤3 条、每条 ≤20 个汉字；流式只能在 `input_state=20` 的收尾片携带，且带建议时正文发完不能再发 10 |
 | 素材管理 | prepare → PUT 直传 → complete 换 `qqbot-media://` 引用；单机器人默认 100 张，超限 40035007；删除后引用立即失效 |
 | 自定义菜单 | GET 30 QPM / PUT 5 QPM（全量覆盖），仅单聊生效；一级 ≤10 项、名称 ≤10 字符（中文算 2）、二级 ≤5 项、链接必须 https |
 | 指令面板 | 列表/详情 30 QPM，创建/修改/删除 10 QPM，关联对象 60 QPM；机器人最多 20 个面板、关联对象单次 ≤20 |
 | 频道管理 | 频道与子频道 6 端点均 50 QPS，需管理员权限 |
-| 频道管理系 | 精华 ≤20/子频道；日程创建 10 次/天·管理员、100 次/天·频道；接口授权链接默认每频道 3 条/天；频道成员列表与论坛帖子仅私域机器人、音频仅音频类机器人、表态仅频道场景 |
+| 频道管理系 | 精华 ≤20/子频道；日程创建 10 次/天·管理员、100 次/天·频道；接口授权链接默认每频道 3 条/天；频道成员列表与论坛帖子仅私域机器人、音频仅音频类机器人、表态仅频道场景；**频道级公告的创建/删除官方 2026-12-18 起标注已下线**（`announcement()` 已 `@Deprecated`），群公告查询走 `groupManage().getAnnounces` |
 | 客户端全局限流 | SDK 侧默认 20 QPS，`requestsPerSecond(n)` 可调（本地令牌桶，独立于平台频控） |
 
 ### 事件侧（平台推送：靠 Intent 订阅，无频控概念）
@@ -149,6 +153,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 |---|---|
 | 群聊收消息 | 被 @ 推 `GROUP_AT_MESSAGE_CREATE`；平台开启「接收所有消息」后每条群消息推 `GROUP_MESSAGE_CREATE`（事件类是父子关系，取字段方式相同） |
 | 群成员进出、入群申请 | Intent `GROUP_MEMBER_EVENT`(1<<24)，需平台开通；`GROUP_JOIN_REQUEST` 仅机器人为该群管理员时可收 |
+| 群机器人状态与权限 | 2026-12-11 新增 `GROUP_BOT_RECV_SCOPE_CHANGE` / `GROUP_BOT_PROACTIVE_MSG_CHANGE` / `GROUP_MEMBER_ROLE_CHANGE` / `GROUP_BOT_PERMISSION_CHANGE` 四个事件，**复用 `GROUP_AND_C2C_EVENT`(1<<25)，不用额外订阅 Intent 位**；`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT` 官方已于 2026-12-18 下线并合并进 `GROUP_BOT_RECV_SCOPE_CHANGE`（SDK 保留两个事件类但标 `@Deprecated`） |
 | 消息审核 | Intent 是 `MESSAGE_AUDIT`(1<<27)，事件名只有 `MESSAGE_AUDIT_PASS` / `MESSAGE_AUDIT_REJECT`，SDK 都投递成 `MessageAuditedEvent`，用 `isPass()` 分流 |
 | 频道消息 | `AT_MESSAGE_CREATE` / `MESSAGE_CREATE` / `DIRECT_MESSAGE_CREATE` 统一投递成 `ChannelMessageEvent`，字段走 `getMessage()` |
 | 官方无字段规格的事件 | `GUILD_MEMBER_*`(3)、`MESSAGE_REACTION_*`(2)、`FORUM_*`(8)、`AUDIO_*`(4) 共 17 个 → 投递成 `GenericEvent`，只能 `getRaw()` 自己取，**不要凭记忆写取值字段** |
@@ -164,7 +169,7 @@ try (QQBotClient client = new QQBotClient(config)) {
    审核 `MESSAGE_AUDIT`、频道 `GUILD_MESSAGES` / `PUBLIC_GUILD_MESSAGES`；启动前可用
    `EventType.GROUP_AT_MESSAGE_CREATE.getIntent()` 自检；
 3. 日志里有没有 READY（没有=没连上网关，查凭证与网络）；`client.bus().describe()` 看订阅登记是否真的挂上；
-4. 回复报 401 不用管（SDK 自动刷新 token 重试）；
+4. 回复报 401 不用管（SDK 自动刷新 token 重试）；报 429 **不会自动重试**（官方禁止对频控重试），要降发送频率或改走被动回复；
 5. 被踢下线看关闭码：4013/4014（意图问题）、4006/4007（会话/序号非法）、4010~4012（分片与版本）属配置类，
    SDK 不会靠重连自愈，需改配置；4914/4915（下架/封禁）直接停连；4008/4009 SDK 自动 RESUME。
    判定接口：`WsCloseCode.canResume / canIdentify / isConfigFatal / isFatal`；
@@ -178,4 +183,4 @@ try (QQBotClient client = new QQBotClient(config)) {
 - `references/api-reference.md`：22 个 API 类与全部公开方法签名（含官方 path、频控、`+async` 标注）、
   请求体工厂与字段、事件名 ↔ intent ↔ 事件类对照表、Intents 位值、`QQBotConfig` 全参数默认值、
   异常与关闭码分类、多实例运行时、Starter 两级配置键与注解属性
-- `references/recipes.md`：R0~R23 任务模板，每段代码都用 2.0 的真实签名，标注【事件】/【接口】归属
+- `references/recipes.md`：R0~R25 任务模板，每段代码都用 2.0 的真实签名，标注【事件】/【接口】归属

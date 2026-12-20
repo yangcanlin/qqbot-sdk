@@ -25,7 +25,7 @@ import java.util.concurrent.CompletableFuture;
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/users_me.get.html">文档</a></li>
  *   <li>获取机器人频道列表：GET /users/@me/guilds（50 QPS，limit 默认 100，最大 100）
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/users_me_guilds.get.html">文档</a></li>
- *   <li>获取机器人群内状态：GET /v2/groups/{group_openid}/bot_state（30 QPM，仅白名单机器人可用，否则报 11253）
+ *   <li>获取机器人群内状态：GET /v2/groups/{group_openid}/bot_state（30 QPS，仅白名单机器人可用，否则报 11253）
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html">文档</a></li>
  *   <li>生成分享链接：POST /v2/generate_url_link（50 QPS，callback_data 最长 32 字符）
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_generate_url_link.post.html">文档</a></li>
@@ -80,8 +80,8 @@ public class BotApi {
     }
 
     /**
-     * 官方：GET /v2/groups/{group_openid}/bot_state（获取机器人群内状态）；30 QPM，仅白名单机器人可用（否则 err_code=11253）。
-     * 返回入群时间、主动消息开关、接收消息设置、群内角色。
+     * 官方：GET /v2/groups/{group_openid}/bot_state（获取机器人群内状态）；30 QPS，仅白名单机器人可用（否则 err_code=11253）。
+     * 返回入群时间、主动消息开关、接收消息设置、群内角色，以及 2026-12-11 起新增的管理员权限项 {@code admin_permissions}。
      * <a href="https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_bot_state.get.html">文档</a>
      */
     public GroupBotState getGroupBotState(String groupOpenid) {

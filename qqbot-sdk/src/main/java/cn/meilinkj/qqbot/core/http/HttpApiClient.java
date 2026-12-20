@@ -27,7 +27,7 @@ import java.util.concurrent.ThreadLocalRandom;
  * <p>错误结构与 HTTP 状态码约定对齐
  * <a href="https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html">错误与调试</a>：
  * 200/204 成功；201/202 异步成功但返回 error body（如 304023/304024 等待审核）；
- * 401 认证失败（自动刷新 token 重试）；429 限频；500/504 处理失败。</p>
+ * 401 认证失败（自动刷新 token 重试）；429 限频（不自动重试）；500/504 处理失败。</p>
  */
 public class HttpApiClient {
 
@@ -218,13 +218,6 @@ public class HttpApiClient {
                     tokenManager.invalidate();
                     continue;
                 }
-                if (status == 429 || status >= 500) {
-                    log.warn("请求失败 http={} path={}，准备重试 {}/{}", status, path, attempt + 1, config.getMaxRetries());
-                    if (attempt == config.getMaxRetries()) {
-                        throw toApiException(status, respBody, traceId);
-                    }
-                    continue;
-                }
                 if (status == 200 || status == 204) {
                     if (responseType == Void.class || respBody.isEmpty()) {
                         return null;
@@ -235,7 +228,26 @@ public class HttpApiClient {
                     return JsonUtil.fromJson(respBody, responseType);
                 }
                 // 201/202：异步成功但携带 error body（如 304023/304024 等待审核）
-                throw toApiException(status, respBody, traceId);
+                ApiException error = toApiException(status, respBody, traceId);
+                // 官方 2026-12-18「错误处理与重试策略」：可重试仅限 50000000~59999999 与 40011027（需先换凭证），
+                // 其余 err_code 一律不重试——429 等频控码重试会被平台判定为异常调用并暂停接口能力。
+                if (error.isTokenInvalid()) {
+                    log.warn("err_code={} access_token 无效或过期，刷新凭证后重试 path={}", error.getErrCode(), path);
+                    tokenManager.invalidate();
+                    if (attempt == config.getMaxRetries()) {
+                        throw error;
+                    }
+                    continue;
+                }
+                if (status >= 500 || error.isServerError()) {
+                    log.warn("服务端内部错误 http={} err_code={} path={}，准备重试 {}/{}",
+                            status, error.getErrCode(), path, attempt + 1, config.getMaxRetries());
+                    if (attempt == config.getMaxRetries()) {
+                        throw error;
+                    }
+                    continue;
+                }
+                throw error;
             } catch (IOException e) {
                 lastIoError = e;
                 log.warn("请求网络异常 path={} attempt={}: {}", path, attempt, e.getMessage());

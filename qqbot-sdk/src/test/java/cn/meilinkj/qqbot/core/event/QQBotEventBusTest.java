@@ -3,9 +3,13 @@ package cn.meilinkj.qqbot.core.event;
 import tools.jackson.databind.JsonNode;
 import cn.meilinkj.qqbot.core.QQBotConfig;
 import cn.meilinkj.qqbot.core.event.friend.FriendDelEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupBotPermissionChangeEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupBotProactiveMsgChangeEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupBotRecvScopeChangeEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupJoinRequestEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberAddEvent;
 import cn.meilinkj.qqbot.core.event.group.GroupMemberRemoveEvent;
+import cn.meilinkj.qqbot.core.event.group.GroupMemberRoleChangeEvent;
 import cn.meilinkj.qqbot.core.event.guild.AudioOrLiveChannelMemberEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelCreateEvent;
 import cn.meilinkj.qqbot.core.event.guild.ChannelDeleteEvent;
@@ -198,6 +202,57 @@ class QQBotEventBusTest {
         assertEquals(1, (int) first.getOp());
         assertEquals("tpl_abc123", first.getCustomTemplateId());
         assertEquals("sub_def456", first.getSubscribeId());
+    }
+
+    /** 官方 2026-12-11 新增的 4 个群机器人状态与权限事件，载荷取自各事件页示例。 */
+    @Test
+    void groupBotStateAndPermissionEventsParseOfficialPayloads() {
+        assertEquals(Intents.GROUP_AND_C2C_EVENT, EventType.GROUP_BOT_PROACTIVE_MSG_CHANGE.getIntent());
+        assertEquals(Intents.GROUP_AND_C2C_EVENT, EventType.GROUP_BOT_RECV_SCOPE_CHANGE.getIntent());
+        assertEquals(Intents.GROUP_AND_C2C_EVENT, EventType.GROUP_MEMBER_ROLE_CHANGE.getIntent());
+        assertEquals(Intents.GROUP_AND_C2C_EVENT, EventType.GROUP_BOT_PERMISSION_CHANGE.getIntent());
+
+        GroupBotProactiveMsgChangeEvent proactive = (GroupBotProactiveMsgChangeEvent)
+                EventType.GROUP_BOT_PROACTIVE_MSG_CHANGE.create(JsonUtil.tree(
+                        "{\"timestamp\":1796119332,\"group_openid\":\"C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5\","
+                                + "\"bot_openid\":\"A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4\","
+                                + "\"op_member_openid\":\"E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2\","
+                                + "\"allow_proactive_msg\":false,\"previous_allow_proactive_msg\":true}"));
+        assertEquals(1796119332L, (long) proactive.getTimestamp());
+        assertEquals(Boolean.FALSE, proactive.getAllowProactiveMsg());
+        assertEquals(Boolean.TRUE, proactive.getPreviousAllowProactiveMsg());
+
+        GroupBotRecvScopeChangeEvent scope = (GroupBotRecvScopeChangeEvent) EventType.GROUP_BOT_RECV_SCOPE_CHANGE.create(
+                JsonUtil.tree("{\"timestamp\":1796119332,\"group_openid\":\"C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5\","
+                        + "\"bot_openid\":\"A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4\","
+                        + "\"op_member_openid\":\"E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2\","
+                        + "\"recv_msg_setting\":\"all\",\"previous_recv_msg_setting\":\"only_mention\"}"));
+        assertEquals("all", scope.getRecvMsgSetting());
+        assertEquals("only_mention", scope.getPreviousRecvMsgSetting());
+
+        GroupMemberRoleChangeEvent role = (GroupMemberRoleChangeEvent) EventType.GROUP_MEMBER_ROLE_CHANGE.create(
+                JsonUtil.tree("{\"timestamp\":1796119332,\"group_openid\":\"C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5\","
+                        + "\"member_openid\":\"A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4\","
+                        + "\"op_member_openid\":\"E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2\","
+                        + "\"member_role\":\"admin\",\"previous_member_role\":\"member\",\"admin_permissions\":["
+                        + "{\"permission\":\"remove_member\",\"group_authorized\":true},"
+                        + "{\"permission\":\"recall_others_message\",\"group_authorized\":true},"
+                        + "{\"permission\":\"at_all_members\",\"group_authorized\":false}]}"));
+        assertEquals("admin", role.getMemberRole());
+        assertEquals("member", role.getPreviousMemberRole());
+        assertEquals(3, role.getAdminPermissions().size());
+        assertEquals("remove_member", role.getAdminPermissions().get(0).getPermission());
+        assertEquals(Boolean.TRUE, role.getAdminPermissions().get(0).getGroupAuthorized());
+        assertEquals(Boolean.FALSE, role.getAdminPermissions().get(2).getGroupAuthorized());
+
+        GroupBotPermissionChangeEvent permission = (GroupBotPermissionChangeEvent) EventType.GROUP_BOT_PERMISSION_CHANGE.create(
+                JsonUtil.tree("{\"timestamp\":1796119332,\"group_openid\":\"C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5\","
+                        + "\"bot_openid\":\"A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4\","
+                        + "\"op_member_openid\":\"E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2\","
+                        + "\"changes\":[{\"permission\":\"recall_others_message\",\"enabled\":true}]}"));
+        assertEquals(1, permission.getChanges().size());
+        assertEquals("recall_others_message", permission.getChanges().get(0).getPermission());
+        assertEquals(Boolean.TRUE, permission.getChanges().get(0).getEnabled());
     }
 
     @Test

@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * HTTP 客户端测试：鉴权头、错误码解析、429 重试、401 自动刷新、201 等待审核、群消息撤回错误码区分。
+ * HTTP 客户端测试：鉴权头、错误码解析、401 自动刷新、201 等待审核、群消息撤回错误码区分，
+ * 以及官方「错误处理与重试策略」的可重试白名单（50000000~59999999、40011027）与 429 不重试。
  * 错误结构见 https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html
  */
 class HttpApiClientTest {
@@ -124,15 +125,61 @@ class HttpApiClientTest {
         return assertThrows(ApiException.class, () -> http.delete("/v2/groups/G1/messages/M1"));
     }
 
+    /** 官方 2026-12-18「错误处理与重试策略」：429 频控不在可重试白名单，重试会被平台暂停接口能力。 */
     @Test
-    void retriesOn429ThenSucceeds() {
+    void noRetryOn429() {
         enqueueToken("T1");
-        server.enqueue(new MockResponse().setResponseCode(429).setBody("{\"code\":429,\"message\":\"rate limit\"}"));
+        server.enqueue(new MockResponse().setResponseCode(429)
+                .setBody("{\"err_code\":11010001,\"message\":\"frequency limit\"}"));
+
+        ApiException ex = assertThrows(ApiException.class, () -> http.executeRaw("GET", "/gateway", null));
+        assertTrue(ex.isRateLimited());
+        assertFalse(ex.isRetryable());
+        assertEquals(2, server.getRequestCount());
+    }
+
+    /** 官方：仅 50000000~59999999 服务端内部错误可指数退避重试。 */
+    @Test
+    void retriesServerErrorRangeOnly() {
+        enqueueToken("T1");
+        server.enqueue(new MockResponse().setResponseCode(500)
+                .setBody("{\"err_code\":50000001,\"message\":\"internal\"}"));
         server.enqueue(new MockResponse().setBody("{\"ok\":true}"));
 
         var node = http.executeRaw("GET", "/gateway", null);
         assertTrue(node.get("ok").asBoolean());
         assertEquals(3, server.getRequestCount());
+    }
+
+    @Test
+    void errorCodeOutsideRetryRangeThrowsImmediately() {
+        enqueueToken("T1");
+        server.enqueue(new MockResponse().setResponseCode(400)
+                .setBody("{\"err_code\":60000000,\"message\":\"not retryable\"}"));
+
+        ApiException ex = assertThrows(ApiException.class, () -> http.executeRaw("GET", "/gateway", null));
+        assertFalse(ex.isServerError());
+        assertFalse(ex.isRetryable());
+        assertEquals(2, server.getRequestCount());
+    }
+
+    /** 官方：40011027 需先重新获取 access_token 再重试原请求。 */
+    @Test
+    void refreshesTokenOnErrCode40011027() throws Exception {
+        enqueueToken("T1");
+        server.enqueue(new MockResponse().setResponseCode(400)
+                .setBody("{\"err_code\":40011027,\"message\":\"access_token invalid\"}"));
+        enqueueToken("T2");
+        server.enqueue(new MockResponse().setBody("{\"ok\":true}"));
+
+        var node = http.executeRaw("GET", "/gateway", null);
+        assertTrue(node.get("ok").asBoolean());
+
+        server.takeRequest(); // token T1
+        RecordedRequest failed = server.takeRequest();
+        assertEquals("QQBot T1", failed.getHeader("Authorization"));
+        server.takeRequest(); // token T2
+        assertEquals("QQBot T2", server.takeRequest().getHeader("Authorization"));
     }
 
     @Test
@@ -150,17 +197,6 @@ class HttpApiClientTest {
         server.takeRequest(); // token T2
         RecordedRequest retried = server.takeRequest();
         assertEquals("QQBot T2", retried.getHeader("Authorization"));
-    }
-
-    @Test
-    void rateLimitedFlag() {
-        enqueueToken("T1");
-        server.enqueue(new MockResponse().setResponseCode(429).setBody("{\"code\":429,\"message\":\"rate limit\"}"));
-        server.enqueue(new MockResponse().setResponseCode(429).setBody("{\"code\":429,\"message\":\"rate limit\"}"));
-        server.enqueue(new MockResponse().setResponseCode(429).setBody("{\"code\":429,\"message\":\"rate limit\"}"));
-
-        ApiException ex = assertThrows(ApiException.class, () -> http.executeRaw("GET", "/gateway", null));
-        assertTrue(ex.isRateLimited());
     }
 
     @Test

@@ -4,7 +4,8 @@ package cn.meilinkj.qqbot.core.http;
  * 简单客户端限流器（固定窗口，每秒 N 次）。
  * 官方各接口频控见
  * <a href="https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/overview.html#频率与时效规则">频率与时效规则</a>，
- * 服务端 429 时由 {@link HttpApiClient} 退避重试兜底。
+ * 服务端返回 429 时按官方「错误处理与重试策略」不自动重试，直接抛
+ * {@link cn.meilinkj.qqbot.core.exception.ApiException}（{@code isRateLimited()} 为 true）。
  */
 public class RateLimiter {
 

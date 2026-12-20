@@ -2,6 +2,9 @@ package cn.meilinkj.qqbot.api.request;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * V2 发送消息请求体（群聊 /v2/groups/{group_openid}/messages 与
  * 单聊 /v2/users/{user_openid}/messages 通用）。
@@ -34,7 +37,12 @@ public class MessageRequest {
     @JsonProperty("msg_id")
     private String msgId;
 
-    /** 被动回复的事件 ID（事件外层 id），与 msg_id 二选一 */
+    /**
+     * 被动回复的事件 ID（事件外层 id），与 msg_id 二选一。
+     * 官方支持的事件：群聊 INTERACTION_CREATE、GROUP_ADD_ROBOT、GROUP_BOT_RECV_SCOPE_CHANGE；
+     * 单聊 INTERACTION_CREATE、C2C_MSG_RECEIVE、FRIEND_ADD。
+     * 群聊侧的 GROUP_MSG_RECEIVE / GROUP_MSG_REJECT 自 2026-12-18 起已下线，不再是被接受的事件来源。
+     */
     @JsonProperty("event_id")
     private String eventId;
 
@@ -58,6 +66,13 @@ public class MessageRequest {
     /** 输入中状态（仅单聊，msg_type=6） */
     @JsonProperty("input_notify")
     private InputNotify inputNotify;
+
+    /**
+     * 自动建议（官方 2026-12-18 新增）：仅单聊接口的文本（msg_type=0）与 Markdown（msg_type=2）消息可用，
+     * 一条消息最多 3 条、每条最多 20 个汉字。官方发送群聊消息页未定义该字段，群聊请求不要携带。
+     */
+    @JsonProperty("suggest_prompt")
+    private List<SuggestPrompt> suggestPrompt;
 
     /** 文本消息。 */
     public static MessageRequest text(String content) {
@@ -190,5 +205,27 @@ public class MessageRequest {
     public MessageRequest setInputNotify(InputNotify inputNotify) {
         this.inputNotify = inputNotify;
         return this;
+    }
+
+    public List<SuggestPrompt> getSuggestPrompt() {
+        return suggestPrompt;
+    }
+
+    public MessageRequest setSuggestPrompt(List<SuggestPrompt> suggestPrompt) {
+        SuggestPrompt.check(suggestPrompt);
+        this.suggestPrompt = suggestPrompt;
+        return this;
+    }
+
+    /** 便捷追加自动建议，最多 3 条（官方限制）。 */
+    public MessageRequest suggestPrompt(String... texts) {
+        if (texts == null || texts.length == 0) {
+            return setSuggestPrompt(null);
+        }
+        List<SuggestPrompt> prompts = new ArrayList<>(texts.length);
+        for (String text : texts) {
+            prompts.add(SuggestPrompt.of(text));
+        }
+        return setSuggestPrompt(prompts);
     }
 }

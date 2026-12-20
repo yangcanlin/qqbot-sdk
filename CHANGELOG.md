@@ -1,16 +1,18 @@
 # Changelog
 
-> 最后修改时间：2026-12-14 09:55:09
+> 最后修改时间：2026-12-20 22:47:30
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [2.0.3] - 2026-12-14
+## [2.0.3] - 2026-12-20
 
-> **未发布**。回应 Gitee issue
-> [`IL2AIZ`](https://gitee.com/meilinkj/qqbot-sdk/issues/IL2AIZ)：`GroupApi` 只有 `replyText`，
-> 开发者想在 `GROUP_AT_MESSAGE_CREATE` 上用 Markdown 回复只能自己拼 `MessageRequest.markdown(...).replyTo(...)`。
-> 全量 `mvn -o clean test` **217 项通过**（qqbot-sdk 191 + spring-boot-starter 26，0 失败 0 跳过）。
+> **未发布**。本版本包含两批改动：① 回应 Gitee issue
+> [`IL2AIZ`](https://gitee.com/meilinkj/qqbot-sdk/issues/IL2AIZ)，补齐群聊与单聊的 Markdown 被动回复便捷方法；
+> ② 对齐官方
+> [`api-v2` 更新记录 20261211 / 20261218](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)
+> 的群公告、群信息群主、`bot_state` 管理员权限、4 个群机器人状态事件、单聊自动建议、频道公告下线与「错误处理与重试策略」。
+> 全量 `mvn -o clean test` **224 项通过**（qqbot-sdk 198 + spring-boot-starter 26，0 失败 0 跳过）。
 
 ### 新增
 
@@ -54,6 +56,83 @@
   每群每天 1000 条），且用户关闭「允许主动发送」后一律失败（`40034105` 等），也不会挂在被 @ 的消息下面。
   作为超窗兜底可用，不该当回复主路径。
 - `InlineContent.atUser(id)` 在群聊 Markdown 里填 `member_openid`，填 `user_openid` @ 不到人。
+
+### 新增（对齐官方 20261211 群公告 / 群信息 / bot_state / 事件）
+
+- **群公告列表 `GroupManageApi#getAnnounces(groupOpenid, cursor, limit)`**：官方
+  `GET /v2/groups/{group_openid}/announces`（30 QPS，白名单开放，未开通 `11253`），返回
+  `Page<GroupAnnouncement>`。新模型 `api/response/GroupAnnouncement` 逐字段对齐官方响应体：
+  `content` / `publishTime` / `pinned` / `publisherOpenid` / `publisherName` / `readCount` / `images[]` /
+  `type`（只有 `announcement` 与 `instruction`）。`limit` 默认 10、最大 50，SDK 侧直接校验区间；
+  游标翻页沿用 `Paging.page()`，官方 `next_cursor` 为空串即「没有更多」。
+- **`GroupInfo` 群主字段**：官方 2026-12-11 起群基本信息新增 `owner_openid` / `owner_union_openid`，
+  补 `getOwnerOpenid()` / `getOwnerUnionOpenid()`。
+- **`GroupBotState` 管理员权限项**：官方 2026-12-11 起 `bot_state` 新增 `admin_permissions[]`，
+  元素为 `core/model/BotPermissionItem{permission, groupAuthorized}`；`permission` 官方列举
+  `remove_member` / `recall_others_message` / `at_all_members`。模型放 `core/model` 是因为
+  `GroupMemberRoleChangeEvent`（事件侧）也复用它，而 `core/event` 不允许 import `api.*`。
+- **4 个群机器人状态变更事件**（均复用 `Intents.GROUP_AND_C2C_EVENT`，无需新增 Intent 位）：
+  `GroupBotRecvScopeChangeEvent`（`GROUP_BOT_RECV_SCOPE_CHANGE`，接收消息范围变更，
+  含 `recvMsgSetting` / `previousRecvMsgSetting`）、
+  `GroupBotProactiveMsgChangeEvent`（`GROUP_BOT_PROACTIVE_MSG_CHANGE`，允许主动消息开关变更）、
+  `GroupMemberRoleChangeEvent`（`GROUP_MEMBER_ROLE_CHANGE`，群身份变更，含变更后 `adminPermissions`）、
+  `GroupBotPermissionChangeEvent`（`GROUP_BOT_PERMISSION_CHANGE`，管理员权限逐项开关变更，
+  `changes[]BotPermissionChangeItem{permission, enabled}`）。`EventType` 注册到 62 个事件名。
+- **单聊自动建议 `suggest_prompt`**（官方 2026-12-18）：新增 `api/request/SuggestPrompt`
+  （官方结构只有 `text` 一个字段），`MessageRequest` 与 `StreamMessageRequest` 都挂
+  `@JsonProperty("suggest_prompt") List<SuggestPrompt>`，setter 走同一个 `SuggestPrompt.check()`
+  校验「单条消息 ≤3 条、文本非空」；便捷入口 `MessageRequest.suggestPrompt(String...)` 与
+  `StreamMessageRequest.finishWithSuggest(String...)`，两者空参口径一致：只清字段（`suggest_prompt`
+  不序列化），不会发出空数组。
+- 测试：`GroupManageApiTest.groupAnnounceList` / `groupInfoOwnerFields`、
+  `ApiPathTest.botGroupStateAndShareLink`（`admin_permissions` 三项）、
+  `QQBotEventBusTest.groupBotStateAndPermissionEventsParseOfficialPayloads`（4 个事件的官方示例载荷逐字段，
+  含嵌套 `admin_permissions` 与 `changes`）、`RequestSerializationTest` 新增 2 例
+  （`suggest_prompt` 顶层落位与 ≤3 条/非空校验、`input_state` 11/20 与 `finishWithSuggest` 含空参不发空数组）。
+
+### 变更（对齐官方 20261218 重试策略与接口下线）
+
+- **`HttpApiClient` 重试判据改为官方白名单**：只重试服务端内部错误 `50000000~59999999`（指数退避 + 随机抖动 +
+  总次数上限）与 `40011027`（先重新获取 access_token 再重试），其余 err_code 一律立即抛出。
+  **`429` 频控不再自动重试**——官方新章节明确「对于开发者无限重试等异常调用，平台将会对该机器人暂停使用该接口能力的处理」。
+  401 状态码仍走刷新 token 重试（官方另一条既有规则）。重试沿用同一份请求体，天然满足官方
+  「消息类接口重发必须复用同一 `msg_id` + `msg_seq`」的幂等要求。
+- **`ApiException` 新增判定**：`isServerError()`（`50000000~59999999`）、`isTokenInvalid()`（`40011027`）、
+  `isRetryable()`（前两者之和），并把 `isRateLimited()` 的 javadoc 改写为「官方不再列入可重试白名单」。
+- **`GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT` 事件下线**：官方 2026-12-18 起把这两个事件合并进
+  `GROUP_BOT_RECV_SCOPE_CHANGE`，并从 Intents 清单里删掉这两行。按「保留兼容 + 标废弃」处理：
+  `GroupMsgReceiveEvent` / `GroupMsgRejectEvent` 类与 `EventType` 枚举项都加 `@Deprecated` 并在 javadoc 里
+  指向替代事件，不做删除，存量订阅代码仍可编译。
+- **频道级公告接口下线**：官方把「创建频道公告」「删除频道公告」两页标题改为【已下线】并说明
+  「仅作历史资料保留，不再适用于当前的接入与调用」。`AnnouncementApi` 与 `QQBotClient#announcement()`
+  标 `@Deprecated`，javadoc 指向群公告 `GroupManageApi#getAnnounces`。子频道级公告官方更早就标废弃，SDK 从未封装，不受影响。
+- **群信息 / 群公告 / `bot_state` 三处频控 javadoc 由 30 QPM 改为 30 QPS**（对齐官方页面与变更记录）；
+  同批核实的 `members`(60 QPM)、`member_blacklist`(30 QPM)、`join_request_list`(30 QPM) 官方仍是 QPM，未改动。
+- **`StreamMessageRequest.setInputState` 取值放开到 1 / 10 / 11 / 20**：官方 2026-12-18 给 `input_state`
+  新增了 11（自动建议生成中）与 20（消息发送完成），此前只允许 1/10 会让新状态无法构造。
+
+### 依据（官方原文，逐字核对）
+
+- 群公告：`cursor` 首页传空、`limit` 默认 10 最大 50；返回按时间倒序，**入群须知仅在首页出现且排在最前**；
+  `next_cursor` 为空表示没有更多；错误码只有 `11253`。
+- `suggest_prompt` 是**请求体顶层字段**、类型 `[]SuggestPrompt` 而非字符串数组；官方原话
+  「一个消息最多3个自动建议，每条建议最多为20个汉字，不能为空」；**官方发送群聊消息页没有这个字段**，
+  所以只挂在单聊 `messages` 与 `stream_messages` 上。
+- 流式自动建议：官方原话「注意:只有在状态为20的消息中携带此字段.」
+  「如果需要发送自动建议,则发送完正文后,不能发送状态10.」——`finishWithSuggest()` 即按这条规则把收尾片置为 20。
+- 被动回复 `event_id` 官方现值：群聊 `INTERACTION_CREATE` / `GROUP_ADD_ROBOT` / `GROUP_BOT_RECV_SCOPE_CHANGE`，
+  单聊 `INTERACTION_CREATE` / `C2C_MSG_RECEIVE` / `FRIEND_ADD`，已写进 `MessageRequest#eventId` 的 javadoc。
+- 重试策略：可重试仅 `50000000~59999999`（退避 1s、2s、4s… + 随机抖动 + 总次数上限）与 `40011027`（换凭证后重试），
+  见 [错误处理与重试策略](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html)。
+
+### 存疑（官方没写，SDK 不硬编码）
+
+- `suggest_prompt` 超限/为空的官方错误码未公布，因此只做客户端校验（`IllegalArgumentException`），不映射 err_code；
+  每条 20 汉字的长度算法（是否按中文=2 计）官方未给口径，SDK 不校验长度。
+- `admin_permissions` 变更记录说「固定 3 项」，但接口页未声明数组长度与顺序，SDK 按可变列表解析。
+- 官方 Intents 清单只列了 `GROUP_BOT_RECV_SCOPE_CHANGE`，另外 3 个新事件只在事件页出现；
+  SDK 按事件页把它们统一归到 `GROUP_AND_C2C_EVENT`(1<<25)，并在 `Intents` javadoc 里写明这一出入。
+- 4 个新事件字段官方未标必填/可空，SDK 全部用包装类型（`Long` / `Boolean`）接收，缺失即 `null`。
 
 ## [2.0.2] - 2026-12-07
 
