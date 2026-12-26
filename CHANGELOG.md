@@ -1,12 +1,16 @@
 # Changelog
 
-> 最后修改时间：2026-12-27 02:30:11
+> 最后修改时间：2026-12-27 02:48:56
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [2.0.4] - 未发布
+## [2.0.4] - 2026-12-27
 
+> **已发布到 Maven Central**（`cn.meilinkj.qqbot`：`qqbot-sdk` 与 `qqbot-sdk-spring-boot-starter`，含 sources / javadoc / GPG 签名；
+> `qqbot-sdk-example` 不发布）。repo1 实测 19 个文件全部可见，主 jar md5 `38237328ffc3866311e9ea74953a57f3` 与本地构建一致，
+> metadata `latest` / `release` 均已指向 `2.0.4`。
+>
 > 对齐官方
 > [`api-v2` 更新记录 20261223 / 20261225](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)。
 > 本版本无行为变更，全部为废弃标注与注释措辞对齐，可从 `2.0.3` 直接升级。
