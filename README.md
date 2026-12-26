@@ -2,12 +2,12 @@
 
 > **📌 主仓库在 [Gitee](https://gitee.com/meilinkj/qqbot-sdk)**：代码更新、[Issues](https://gitee.com/meilinkj/qqbot-sdk/issues)、[PR](https://gitee.com/meilinkj/qqbot-sdk/pulls) 请全部前往 Gitee，GitHub 仅为自动同步镜像。📚 **完整文档见 [Gitee Wiki](https://gitee.com/meilinkj/qqbot-sdk/wikis/00-home)**。
 >
-> 最后修改时间：2026-12-20 22:45:12
+> 最后修改时间：2026-12-27 02:30:11
 
 严格对齐 [QQ 机器人官方开发文档（api-v2）](https://bot.q.qq.com/wiki/develop/api-v2/) 的 Java SDK，**不兼容 OneBot / Simbot / NapCat / SnowLuma 等非官方协议**。官方有的接口大类，SDK 按同一条线组织：
 
 - **消息收发**：群聊 @回复、单聊 C2C（含流式打字机消息与 **自动建议 `suggest_prompt`**）、频道消息与私信、富媒体图片视频语音文件（URL 直传 / 二进制 / 分片 / 素材库引用）、Markdown 与图文卡片（群聊与单聊均支持 `replyMarkdown` 被动回复）、按钮互动与回执、撤回与引用回复（撤回失败可用 `ApiException` 判定区分被其他成员撤回 / 已被本机器人撤回 / 超出时限）
-- **管理能力**：群聊管理（群信息与群主 / 成员 / 黑名单 / 禁言 / 入群申请审批 / 自动审批策略 / **群公告与入群须知列表**）、频道管理（子频道增删改查、频道成员、身份组与子频道权限、发言禁言、公告、精华消息、日程、音频麦位、论坛帖子、接口授权）、机器人信息（详情 / 频道列表 / 群内状态含 **管理员权限项 `admin_permissions`** / 分享链接）、自定义菜单与指令面板、表情表态
+- **管理能力**：群聊管理（群信息与群主 / 成员 / 黑名单 / 禁言 / 入群申请审批 / 自动审批策略 / **群公告与入群须知列表**）、频道管理（子频道增删改查、频道成员、身份组与子频道权限、发言禁言、公告（官方 2026-12-18 起已下线）、精华消息、日程（官方 2026-12-23 起已下线）、音频麦位、论坛帖子、接口授权）、机器人信息（详情 / 频道列表 / 群内状态含 **管理员权限项 `admin_permissions`** / 分享链接）、自定义菜单与指令面板、表情表态
 - **事件与网关**：**62 个官方事件名**全覆盖（强类型事件 + `GenericEvent` / `onRaw` 兜底），含 2026-12-11 新增的群机器人接收范围 / 主动消息许可 / 群身份 / 群管理员权限 4 个变更事件；AccessToken 自动刷新，网关心跳 / 指数退避重连 / 会话 Resume，配置类与不可恢复关闭码可判定，凭证永久错误自动停连并回调生命周期
 - **运行时**：事件总线 `client.bus()` 统一入口——顺序、拦截器与 `Decision`、按会话分区串行、待决超时、去重、句柄与统计；`QQBotManager` + `QQBotConfigSource` 管多台机器人并支持运行期热更新与 `passive` 主备，配置留空即零实例启动、机器人由管理界面在运行期动态增删；`QQBotPlugin` 把一组订阅与拦截规则做成可装卸插件
 - **工程化**：Java 17+，轻量依赖（Jackson 3 + OkHttp + Java-WebSocket + SLF4J），core 与 api 合并为**单一构件**；同步方法按需提供 `xxxAsync` 异步版；HTTP 重试严格对齐官方「错误处理与重试策略」白名单（仅服务端内部错误 `50000000~59999999` 退避重试、`40011027` 换新 access_token 后重试，**429 频控不自动重试**）；Spring Boot 3 Starter 支持两级配置与注解式 `@QQBotListener` / `@QQBotInterceptor` / `@QQBotLifecycle`；224 项单元测试，Apache License 2.0

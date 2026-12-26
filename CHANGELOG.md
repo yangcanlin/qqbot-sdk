@@ -1,9 +1,32 @@
 # Changelog
 
-> 最后修改时间：2026-12-20 23:57:42
+> 最后修改时间：2026-12-27 02:30:11
 
 本文件记录 SDK 的版本变更。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
+
+## [2.0.4] - 未发布
+
+> 对齐官方
+> [`api-v2` 更新记录 20261223 / 20261225](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)。
+> 本版本无行为变更，全部为废弃标注与注释措辞对齐，可从 `2.0.3` 直接升级。
+
+### 变更
+
+- **频道日程接口整体标 `@Deprecated`**：官方 2026-12-23 起把日程 5 个接口页面
+  （获取日程列表 / 获取日程详情 / 创建日程 / 修改日程 / 删除日程）标题全部改为「××【已下线】」，
+  注意框原话：「该接口已下线，以下接口说明仅作历史资料保留，不再适用于当前的接入与调用。」
+  SDK 相应给 [`ScheduleApi`](qqbot-sdk/src/main/java/cn/meilinkj/qqbot/api/ScheduleApi.java) 与
+  [`QQBotClient#schedule()`](qqbot-sdk/src/main/java/cn/meilinkj/qqbot/api/QQBotClient.java) 打上 `@Deprecated`，
+  方法签名保留可编译（口径与 2.0.3 的 `AnnouncementApi` 一致）。
+  官方日程对象模型页（schedule/model.html）**未下线**，故响应模型 `Schedule` 不标废弃；
+  请求模型 `ScheduleRequest` 沿用公告批次先例（`GuildAnnouncementRequest` 未标）同样不标。
+  官方未给出日程的替代接口；EventType / Intents 中本就没有日程事件，事件侧不受影响。
+- **11253 注释措辞对齐**：官方 2026-12-25「优化错误码描述」把公共错误码 11253 从
+  「ErrorCheckAppPrivilegeNotPass 检查应用权限不通过，该机器人应用未获得调用该接口的权限，需要向平台申请」
+  精简为「ErrorCheckAppPrivilegeNotPass **应用无接口访问权限**」（`openapi/error/error.html` 与
+  `dev-prepare/api-call-guide.html` 两页逐字比对，除此行外无其他差异）。
+  `AccessTokenManager` 的 FATAL 清单注释改用新措辞；SDK 的重试判定逻辑不受影响——11253 本就在永久错误码清单内。
 
 ## [2.0.3] - 2026-12-20
 

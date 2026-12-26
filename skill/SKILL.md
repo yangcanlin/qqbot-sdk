@@ -12,7 +12,7 @@ qqbot-sdk 是严格对齐 QQ 机器人官方开发文档（api-v2）的 Java SDK
 自定义菜单与指令面板、素材管理、单聊流式输出等接口；2.0 另提供事件总线（顺序、拦截、分区串行、待决判定）、
 多机器人实例与动态配置、功能插件热插拔三套运行时能力。本 Skill 给出真实签名、任务模板与平台规则，避免凭记忆臆造 API。
 
-- **技能包版本**：`2.0.3`（对应 SDK `2.0.3` 的接口形态）
+- **技能包版本**：`2.0.4`（对应 SDK `2.0.4` 的接口形态）
 - 构件：`cn.meilinkj.qqbot:qqbot-sdk`（core 与 api 同一坐标，Java 17+），版本参考 Maven 仓库最新版本
 - Spring Boot 3.x：`cn.meilinkj.qqbot:qqbot-sdk-spring-boot-starter`
 - **JSON 层是 Jackson 3**：从 SDK 接过来的 `JsonNode`（`event.getRaw()`、`onRaw` 的 `d`、`JsonUtil.tree/mapper`）
@@ -144,7 +144,7 @@ try (QQBotClient client = new QQBotClient(config)) {
 | 自定义菜单 | GET 30 QPM / PUT 5 QPM（全量覆盖），仅单聊生效；一级 ≤10 项、名称 ≤10 字符（中文算 2）、二级 ≤5 项、链接必须 https |
 | 指令面板 | 列表/详情 30 QPM，创建/修改/删除 10 QPM，关联对象 60 QPM；机器人最多 20 个面板、关联对象单次 ≤20 |
 | 频道管理 | 频道与子频道 6 端点均 50 QPS，需管理员权限 |
-| 频道管理系 | 精华 ≤20/子频道；日程创建 10 次/天·管理员、100 次/天·频道；接口授权链接默认每频道 3 条/天；频道成员列表与论坛帖子仅私域机器人、音频仅音频类机器人、表态仅频道场景；**频道级公告的创建/删除官方 2026-12-18 起标注已下线**（`announcement()` 已 `@Deprecated`），群公告查询走 `groupManage().getAnnounces` |
+| 频道管理系 | 精华 ≤20/子频道；接口授权链接默认每频道 3 条/天；频道成员列表与论坛帖子仅私域机器人、音频仅音频类机器人、表态仅频道场景；**频道级公告的创建/删除官方 2026-12-18 起标注已下线**（`announcement()` 已 `@Deprecated`），群公告查询走 `groupManage().getAnnounces`；**频道日程 5 接口官方 2026-12-23 起全部标注已下线**（`schedule()` 已 `@Deprecated`，无替代接口；原频控「日程创建 10 次/天·管理员、100 次/天·频道」仅作历史资料） |
 | 客户端全局限流 | SDK 侧默认 20 QPS，`requestsPerSecond(n)` 可调（本地令牌桶，独立于平台频控） |
 
 ### 事件侧（平台推送：靠 Intent 订阅，无频控概念）

@@ -39,7 +39,7 @@ public class AccessTokenManager {
      * <a href="https://bot.q.qq.com/wiki/develop/api-v2/openapi/error/error.html">公共错误码</a>：
      * 10001 账号异常、10004 机器人不存在（getAppAccessToken 实测 message）、
      * 11241/11243 缺少 token/token 校验不通过、11251/11261/11275 appid 错误或缺失、
-     * 11253 未获接口权限、11254 接口被封禁、11262 不支持 Bot Token 调用、11265 机器人已被封禁。
+     * 11253 应用无接口访问权限（官方 2026-12-25 起的描述）、11254 接口被封禁、11262 不支持 Bot Token 调用、11265 机器人已被封禁。
      * 系统错误类 11242/11252/11263/11281 及未知错误码按暂时性处理，交给重连熔断兜底。
      */
     private static final Set<Integer> FATAL_ERROR_CODES = Set.of(

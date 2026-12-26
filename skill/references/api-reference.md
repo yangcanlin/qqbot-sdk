@@ -1,4 +1,4 @@
-# qqbot-sdk 2.0.3 API 速查
+# qqbot-sdk 2.0.4 API 速查
 
 本页由 `python3 scripts/gen-api-reference.py . > skill/references/api-reference.md` 从 `qqbot-sdk` 与 starter 源码机械抽取：
 方法签名、官方 path、频控数字、配置默认值都来自源码文本本身，脚本不补任何推测内容。
@@ -816,7 +816,7 @@
 - `AnnouncementApi announcement()` —— 官方：频道管理/公告 2 个接口（创建频道公告、删除公告，message_id 支持 all 哨兵清空）。 官方 2026-12-18 起把这两个接口标注为【已下线】，说明仅作历史资料保留。
 - `PinApi pin()` —— 官方：频道管理/精华消息 3 个接口（添加/删除/获取精华，单频道上限 20 条）。
 - `ReactionApi reaction()` —— 官方：消息收发/表情表态 3 个接口（发表/删除表态成功 204，获取表态用户列表用 cookie 翻页），仅频道场景。
-- `ScheduleApi schedule()` —— 官方：频道管理/日程 5 个接口（日程列表/详情/创建/修改/删除，since 为毫秒时间戳）。
+- `ScheduleApi schedule()` —— 官方：频道管理/日程 5 个接口（日程列表/详情/创建/修改/删除，since 为毫秒时间戳）。 官方 2026-12-23 起把这 5 个接口页面全部标注为【已下线】，说明仅作历史资料保留，官方未给出替代接口。
 - `ChannelAudioApi channelAudio()` —— 官方：频道管理/音频 3 个接口（音频控制 status 0~3、机器人上麦/下麦）。
 - `ThreadApi thread()` —— 官方：频道管理/论坛帖子 4 个接口（帖子列表 is_finish 翻页/详情/发表返回异步 task_id/删除 204）。
 - `ApiPermissionApi apiPermission()` —— 官方：频道管理/接口授权管理 2 个接口（获取频道可用权限列表、发送授权链接，默认每频道每天 3 条，最终需频道管理员确认）。

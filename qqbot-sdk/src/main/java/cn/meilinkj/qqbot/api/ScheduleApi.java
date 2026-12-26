@@ -30,7 +30,14 @@ import java.util.concurrent.CompletableFuture;
  *   <li>删除日程：DELETE /channels/{channel_id}/schedules/{schedule_id}（成功 204 无响应体）
  *       <a href="https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/delete_schedule.html">文档</a></li>
  * </ul>
+ *
+ * <p>官方文档 2026-12-23 起把上述 5 个页面标题全部改为「××【已下线】」（获取日程列表/获取日程详情/创建日程/修改日程/删除日程），
+ * 注意框原话：「该接口已下线，以下接口说明仅作历史资料保留，不再适用于当前的接入与调用。」
+ * 官方未给出替代接口；日程对象模型页（schedule/model.html）官方未下线，故响应模型 {@link Schedule} 不做废弃标注。</p>
+ *
+ * @deprecated 官方 2026-12-23 起已下线频道日程全部 5 个接口，接口说明仅作历史资料保留
  */
+@Deprecated
 public class ScheduleApi {
 
     private final HttpApiClient http;

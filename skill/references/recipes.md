@@ -867,7 +867,8 @@ client.pin().removeAllPins(channelId);                                     // me
 client.reaction().addReaction(channelId, messageId, 1, "emoji_id");
 client.reaction().removeReaction(channelId, messageId, 1, "emoji_id");
 
-// 日程（since 为毫秒时间戳，不带返回当天）
+// 日程：【已下线】官方 2026-12-23 起把日程 5 个接口页面全部标为已下线，说明仅作历史资料，不要再用于新接入（官方无替代接口）
+// 以下写法仅为兼容存量代码保留（since 为毫秒时间戳，不带返回当天）
 List<Schedule> today = client.schedule().getSchedules(channelId);
 Schedule created = client.schedule().createSchedule(channelId,
         ScheduleRequest.of("周会", startMs, endMs));

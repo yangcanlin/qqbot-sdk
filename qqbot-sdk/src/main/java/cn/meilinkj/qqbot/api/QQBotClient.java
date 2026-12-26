@@ -213,7 +213,13 @@ public class QQBotClient implements AutoCloseable {
         return reactionApi;
     }
 
-    /** 官方：频道管理/日程 5 个接口（日程列表/详情/创建/修改/删除，since 为毫秒时间戳）。 */
+    /**
+     * 官方：频道管理/日程 5 个接口（日程列表/详情/创建/修改/删除，since 为毫秒时间戳）。
+     * 官方 2026-12-23 起把这 5 个接口页面全部标注为【已下线】，说明仅作历史资料保留，官方未给出替代接口。
+     *
+     * @deprecated 官方已下线频道日程全部 5 个接口，这些调用不要再进新功能
+     */
+    @Deprecated
     public ScheduleApi schedule() {
         return scheduleApi;
     }
